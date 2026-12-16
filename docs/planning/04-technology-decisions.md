@@ -24,7 +24,7 @@ open-source stack. Dependency licences listed here must be re-verified by toolin
 | Database | PostgreSQL 17 (proven) | Costly |
 | Vector retrieval | pgvector in the same database (proven) | Yes (behind `retrieval` port) |
 | Keyword retrieval | Postgres full-text search + RRF fusion (proven) | Yes |
-| Document parsing | Built-in parsers: pdfplumber, python-docx, an HTML parser; Docling optional (proven) | Yes |
+| Document parsing | Built-in parsers: pdfminer.six, python-docx, BeautifulSoup; Docling optional (proven) | Yes |
 | Background jobs | Postgres queue with `SKIP LOCKED` (proven) | Yes |
 | LLM integration | Own thin adapter: OpenAI-compatible + Anthropic native; schema-validated outputs (proven) | Yes |
 | Relationships | Relational tables + recursive CTEs | Yes |
@@ -76,7 +76,7 @@ the AGPL core today but would block relicensing; avoid in core.
 
 | Option | Quality on born-digital policies | Weight | Offline | Licence | Verdict |
 |---|---|---|---|---|---|
-| **Built-in (pdfplumber + python-docx + HTML parser)** | ◐–● with heading heuristics; exact offsets | ● small | ● | MIT | **Recommended default** (seed, with citation tests) |
+| **Built-in (pdfminer.six + python-docx + BeautifulSoup)** | ◐–● with heading heuristics; exact offsets | ● small | ● | MIT | **Recommended default** (seed, with citation tests) |
 | Docling | ● complex layouts, tables | ○ PyTorch + model downloads | ◐ needs model pre-fetch | MIT (code); models have own licences | Optional extra |
 | Unstructured | ◐–● | ○ heavy | ◐ | Apache-2.0 | No advantage over Docling |
 | PyMuPDF | ● fast, accurate | ● | ● | **AGPL** | **Blocked** in core (relicensing) |
@@ -86,6 +86,11 @@ the AGPL core today but would block relicensing; avoid in core.
 HTML is needed for the Canadian corpus (policy instruments are published as web pages).
 Choose a permissive HTML parser (e.g. selectolax or BeautifulSoup; verify licences) and
 parse the instrument's main content region only.
+
+Implementation note (M1, part 2): pdfminer.six is used directly instead of pdfplumber.
+pdfplumber is built on pdfminer.six but also pulls in pypdfium2 (bundled native binaries)
+and Pillow, which the parser does not need. HTML uses BeautifulSoup (MIT) with Python's
+built-in `html.parser`, so no network access or external entity expansion is possible.
 
 ## 6. Background processing
 
