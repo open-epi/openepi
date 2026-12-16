@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 OpenEPI contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Single entry point. With a domain name in OPENEPI_SITE_ADDRESS, Caddy obtains TLS itself.
+{
+	admin off
+}
+
+{$OPENEPI_SITE_ADDRESS} {
+	request_body {
+		max_size 50MB
+	}
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+	}
+	handle /v1/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		respond "OpenEPI API is at /v1/ (web UI not yet built)" 404
+	}
+}
