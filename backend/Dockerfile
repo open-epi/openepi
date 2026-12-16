@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # One image for the API and the worker. Runs as an unprivileged user.
 
-FROM python:3.13-slim AS build
+FROM python:3.15-slim AS build
 RUN pip install --no-cache-dir "uv>=0.11,<0.12"
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
@@ -11,7 +11,7 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
-FROM python:3.13-slim
+FROM python:3.15-slim
 RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin openepi \
  && install -d -o 10001 -g 10001 -m 0750 /var/lib/openepi/files
 WORKDIR /app
