@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2026 OpenEPI contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Local and single-host deployment. Only the proxy publishes a port.
+# Copy .env.example to .env and set OPENEPI_DB_PASSWORD before the first start.
+
+name: openepi
+
+x-backend: &backend
+  build: ./backend
+  image: openepi-backend:dev
+  environment:
+    OPENEPI_ENV: ${OPENEPI_ENV:-development}
+    OPENEPI_DATABASE_URL: postgresql://openepi:${OPENEPI_DB_PASSWORD:?set OPENEPI_DB_PASSWORD in .env}@db:5432/openepi
+    OPENEPI_LOG_LEVEL: ${OPENEPI_LOG_LEVEL:-INFO}
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+  networks: [internal]
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: openepi
+      POSTGRES_PASSWORD: ${OPENEPI_DB_PASSWORD:?set OPENEPI_DB_PASSWORD in .env}
+      POSTGRES_DB: openepi
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openepi -d openepi"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [internal]
+
+  migrate:
+    <<: *backend
+    command: ["openepi", "migrate"]
+    restart: "no"
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    <<: *backend
+    command: ["openepi", "api", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  worker:
+    <<: *backend
+    command: ["openepi", "worker"]
+    healthcheck: {disable: true}
+    environment:
+      OPENEPI_ENV: ${OPENEPI_ENV:-development}
+      OPENEPI_DATABASE_URL: postgresql://openepi:${OPENEPI_DB_PASSWORD:?set OPENEPI_DB_PASSWORD in .env}@db:5432/openepi
+      OPENEPI_LOG_LEVEL: ${OPENEPI_LOG_LEVEL:-INFO}
+      OPENEPI_WORKER_ID: worker-1
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  proxy:
+    image: caddy:2
+    ports: ["${OPENEPI_HTTP_PORT:-8080}:8080"]
+    volumes: [./deploy/Caddyfile:/etc/caddy/Caddyfile:ro]
+    environment:
+      OPENEPI_SITE_ADDRESS: ${OPENEPI_SITE_ADDRESS:-:8080}
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+    networks: [internal]
+
+volumes:
+  db-data:
+
+networks:
+  internal:

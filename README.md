@@ -41,6 +41,33 @@ See [`docs/planning/`](docs/planning/README.md) for the product definition, arch
 data model, security model, evaluation strategy and roadmap. See
 [`docs/decision-log.md`](docs/decision-log.md) and [`docs/adr/`](docs/adr/) for decisions.
 
+## Try the foundation
+
+Only the engineering foundation exists so far: database migrations, the audit log, the job
+queue, the worker and a health endpoint. It needs Docker.
+
+```sh
+cp .env.example .env
+# set OPENEPI_DB_PASSWORD in .env, e.g. python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+docker compose up -d --build
+curl http://localhost:8080/v1/health       # {"status":"ok","version":"0.0.1","database":"ok"}
+```
+
+The API documentation is served at <http://localhost:8080/v1/docs>.
+
+### Develop and test without Docker
+
+```sh
+cd backend
+uv sync
+uv run ruff check . && uv run mypy && uv run lint-imports
+uv run pytest      # database tests are skipped unless OPENEPI_TEST_DATABASE_URL is set
+OPENEPI_TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/openepi_test uv run pytest
+```
+
+Database tests drop and recreate the `public` schema of the database they are given, so
+only point them at a disposable database.
+
 ## Project status
 
 | Milestone | Scope | Status |

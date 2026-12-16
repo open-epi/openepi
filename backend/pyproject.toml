@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 OpenEPI contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
+[project]
+name = "openepi"
+version = "0.0.1"
+description = "Open Enterprise Policy Intelligence: evidence-first, verifiable policy intelligence engine"
+license = "AGPL-3.0-only"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.6",
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "httpx2>=2.0",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "import-linter>=2.1",
+    "pip-licenses>=5.0",
+    "packaging>=24",
+]
+
+[project.scripts]
+openepi = "openepi.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openepi"]
+
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["db: needs a disposable Postgres database (OPENEPI_TEST_DATABASE_URL)"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "S", "N"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S608"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+mypy_path = "src"
+packages = ["openepi"]
+plugins = ["pydantic.mypy"]
+
+[tool.importlinter]
+root_package = "openepi"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Domain core has no dependencies on infrastructure or interfaces"
+type = "forbidden"
+source_modules = ["openepi.core"]
+forbidden_modules = ["openepi.infra", "openepi.api", "openepi.worker", "fastapi", "psycopg"]
+
+[[tool.importlinter.contracts]]
+name = "Layers: interfaces above infrastructure above core"
+type = "layers"
+layers = ["openepi.cli", "openepi.api | openepi.worker", "openepi.infra", "openepi.core"]

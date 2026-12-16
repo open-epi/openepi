@@ -1,0 +1,12 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happened?, description: Include what you expected instead.}
+    validations: {required: true}
+  - type: textarea
+    id: reproduce
+    attributes: {label: How to reproduce, description: "Steps, commands and versions. Do not paste confidential documents."}
+    validations: {required: true}

@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 OpenEPI contributors
+# SPDX-License-Identifier: CC0-1.0
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: uv
+    directory: /backend
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directory: /backend
+    schedule: {interval: weekly}

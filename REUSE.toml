@@ -13,7 +13,7 @@ SPDX-FileCopyrightText = "Contributor Covenant contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
-path = [".gitignore", "REUSE.toml"]
+path = [".gitignore", "REUSE.toml", ".env.example", "backend/.dockerignore", "backend/uv.lock", ".github/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 OpenEPI contributors"
 SPDX-License-Identifier = "CC0-1.0"
