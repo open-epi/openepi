@@ -1,0 +1,233 @@
+# SPDX-FileCopyrightText: 2026 OpenEPI contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Sources, documents, versions and provisions."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from pydantic import BaseModel, Field
+
+from openepi.api.deps import Blobs, CurrentPrincipal, DbConn, require_role
+from openepi.infra import documents as store
+from openepi.infra.auth import Principal
+from openepi.infra.upload_safety import UnsafeUploadError, check_upload
+
+router = APIRouter(prefix="/v1", tags=["documents"])
+MAX_TEXT_SLICE = 200_000
+
+Admin = Annotated[Principal, Depends(require_role("admin"))]
+Curator = Annotated[Principal, Depends(require_role("admin", "policy_owner"))]
+
+
+class SourceIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    kind: Literal["upload", "url"] = "upload"
+    access_groups: list[str] = Field(default_factory=list, description="Slugs of the groups that may read it")
+    owner: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class Source(BaseModel):
+    id: UUID
+    name: str
+    kind: str
+    owner: str | None
+    description: str | None
+    access_groups: list[str]
+    created_at: datetime
+
+
+class Document(BaseModel):
+    id: UUID
+    source_id: UUID
+    external_ref: str | None
+    title: str
+    instrument_type: str | None
+    language: str
+    created_at: datetime
+    current_version_id: UUID | None = None
+    current_seq: int | None = None
+
+
+class Version(BaseModel):
+    id: UUID
+    document_id: UUID
+    seq: int
+    sha256: str
+    media_type: str
+    size_bytes: int
+    filename: str
+    source_url: str | None
+    retrieved_at: datetime
+    version_label: str | None
+    effective_from: date | None
+    effective_to: date | None
+    status: str
+    parse_status: str
+    parser: str | None
+    parse_error: str | None
+    pages: int | None
+    canonical_sha256: str | None
+    created_at: datetime
+
+
+class Provision(BaseModel):
+    id: UUID
+    parent_id: UUID | None
+    ordinal: int
+    path: str
+    label: str | None
+    heading: str
+    level: int
+    char_start: int
+    char_end: int
+    page: int | None
+
+
+class IngestOut(BaseModel):
+    document_id: UUID
+    version_id: UUID
+    seq: int
+    created: bool = Field(description="False when identical bytes already existed; nothing new was stored")
+    job_id: UUID | None
+
+
+class TextSlice(BaseModel):
+    version_id: UUID
+    start: int
+    end: int
+    text: str
+
+
+def _found[T](value: T | None) -> T:
+    if value is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not found")
+    return value
+
+
+@router.post("/sources", status_code=status.HTTP_201_CREATED, response_model=Source)
+def create_source(body: SourceIn, conn: DbConn, principal: Admin) -> dict[str, Any]:
+    try:
+        return store.create_source(
+            conn, principal, body.name, body.kind, body.access_groups, body.owner, body.description
+        )
+    except store.NotFoundError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    except store.ConflictError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+
+@router.get("/sources", response_model=list[Source])
+def list_sources(conn: DbConn, principal: CurrentPrincipal) -> list[dict[str, Any]]:
+    return store.list_sources(conn, principal)
+
+
+@router.get("/sources/{source_id}", response_model=Source)
+def get_source(source_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> dict[str, Any]:
+    return _found(store.get_source(conn, principal, source_id))
+
+
+@router.post(
+    "/sources/{source_id}/documents",
+    response_model=IngestOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={200: {"description": "Identical bytes already stored; existing version returned"}},
+)
+async def upload_document(
+    source_id: UUID,
+    request: Request,
+    response: Response,
+    conn: DbConn,
+    principal: Curator,
+    blobs: Blobs,
+    file: Annotated[UploadFile, File(description="PDF, Word (.docx), HTML, Markdown or plain text")],
+    title: Annotated[str | None, Form(max_length=500)] = None,
+    external_ref: Annotated[str | None, Form(max_length=500)] = None,
+    document_id: Annotated[UUID | None, Form()] = None,
+    version_label: Annotated[str | None, Form(max_length=200)] = None,
+    effective_from: Annotated[date | None, Form()] = None,
+    instrument_type: Annotated[str | None, Form(max_length=100)] = None,
+) -> IngestOut:
+    limit: int = request.app.state.settings.max_upload_bytes
+    data = await file.read(limit + 1)
+    try:
+        checked = check_upload(data, file.filename, limit)
+        result = store.ingest(
+            conn,
+            principal,
+            blobs,
+            source_id,
+            data,
+            checked,
+            title=title,
+            external_ref=external_ref,
+            document_id=document_id,
+            version_label=version_label,
+            effective_from=effective_from,
+            instrument_type=instrument_type,
+        )
+    except UnsafeUploadError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    except store.NotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not found") from exc
+    if not result.created:
+        response.status_code = status.HTTP_200_OK
+    return IngestOut(**result.__dict__)
+
+
+@router.get("/sources/{source_id}/documents", response_model=list[Document])
+def list_documents(source_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> list[dict[str, Any]]:
+    _found(store.get_source(conn, principal, source_id))
+    return store.list_documents(conn, principal, source_id)
+
+
+@router.get("/documents/{document_id}", response_model=Document)
+def get_document(document_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> dict[str, Any]:
+    return _found(store.get_document(conn, principal, document_id))
+
+
+@router.get("/documents/{document_id}/versions", response_model=list[Version])
+def list_versions(document_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> list[dict[str, Any]]:
+    _found(store.get_document(conn, principal, document_id))
+    return store.list_versions(conn, principal, document_id)
+
+
+@router.get("/document-versions/{version_id}", response_model=Version)
+def get_version(version_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> dict[str, Any]:
+    return _found(store.get_version(conn, principal, version_id))
+
+
+@router.get("/document-versions/{version_id}/provisions", response_model=list[Provision])
+def list_provisions(version_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> list[dict[str, Any]]:
+    return _found(store.list_provisions(conn, principal, version_id))
+
+
+@router.get("/document-versions/{version_id}/text", response_model=TextSlice)
+def get_text(
+    version_id: UUID,
+    conn: DbConn,
+    principal: CurrentPrincipal,
+    start: Annotated[int, Query(ge=0)] = 0,
+    end: Annotated[int | None, Query(ge=1)] = None,
+) -> TextSlice:
+    """Canonical text by character offsets (end exclusive), at most 200,000 characters."""
+    end = end if end is not None else start + MAX_TEXT_SLICE
+    if end <= start or end - start > MAX_TEXT_SLICE:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid range")
+    text = _found(store.get_text(conn, principal, version_id, start, end))
+    return TextSlice(version_id=version_id, start=start, end=start + len(text), text=text)

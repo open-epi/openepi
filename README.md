@@ -41,19 +41,37 @@ See [`docs/planning/`](docs/planning/README.md) for the product definition, arch
 data model, security model, evaluation strategy and roadmap. See
 [`docs/decision-log.md`](docs/decision-log.md) and [`docs/adr/`](docs/adr/) for decisions.
 
-## Try the foundation
+## Try what exists so far
 
-Only the engineering foundation exists so far: database migrations, the audit log, the job
-queue, the worker and a health endpoint. It needs Docker.
+So far there is the engineering foundation plus document ingestion: API-token sign-in,
+sources with access groups, upload of PDF, Word (.docx), HTML, Markdown and plain text,
+immutable versions, and parsing into canonical text and a provision tree. Search, evidence
+and AI features are not built yet. It needs Docker.
 
 ```sh
 cp .env.example .env
 # set OPENEPI_DB_PASSWORD in .env, e.g. python3 -c "import secrets; print(secrets.token_urlsafe(24))"
 docker compose up -d --build
 curl http://localhost:8080/v1/health       # {"status":"ok","version":"0.0.1","database":"ok"}
+
+# Create an organization and its first administrator. The token is printed once.
+TOKEN=$(docker compose run --rm -q api openepi bootstrap --org example --name "Example" --admin admin)
+AUTH="Authorization: Bearer $TOKEN"
+
+# Register a source, upload a document, then read its parsed provisions.
+curl -s -X POST localhost:8080/v1/sources -H "$AUTH" -H 'content-type: application/json' \
+     -d '{"name": "HR policies"}'
+curl -s -X POST localhost:8080/v1/sources/<source id>/documents -H "$AUTH" \
+     -F file=@policy.pdf -F external_ref=HR-001
+curl -s localhost:8080/v1/document-versions/<version id>/provisions -H "$AUTH"
 ```
 
-The API documentation is served at <http://localhost:8080/v1/docs>.
+Other operator commands: `openepi group add`, `openepi principal add` (people or service
+identities such as AI agents, with roles and access groups), `openepi token create` and
+`openepi token revoke`. Run `openepi --help` inside the container for details.
+
+The API documentation is served at <http://localhost:8080/v1/docs>. Uploaded files are kept
+in the `files` volume, named by their SHA-256; back it up together with the database.
 
 ### Develop and test without Docker
 

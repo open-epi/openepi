@@ -17,3 +17,19 @@ All notable changes to this project are documented here. The format follows
   the `/v1/health` endpoint with security headers, Docker Compose with Caddy, and CI
   (lint, types, module boundaries, licence allow-list, vulnerability audit, tests, REUSE,
   secret scan, image build).
+- Document ingestion (M1, part 2):
+  - API tokens (only their SHA-256 is stored), roles, and the `/v1/me` endpoint.
+  - Operator commands: `openepi bootstrap`, `group add`, `principal add`, `token create`,
+    `token revoke`, all recorded in the audit log.
+  - Sources with access groups. Documents, versions, provisions and text are visible only to
+    members of a source's access groups (and administrators); anything else returns 404.
+  - Upload of PDF, Word (.docx), HTML, Markdown and plain text. The type is decided from the
+    content; Word files are checked for unsafe paths, encryption and decompression bombs;
+    there is a size limit.
+  - Content-addressed file storage. The same bytes never create a second version; new bytes
+    for a document become the next version and supersede the previous one.
+  - The database refuses changes to a version's bytes, metadata and canonical text, and to
+    provisions, and refuses deletes.
+  - A `document.parse` job that produces canonical text and a provision tree with character
+    offsets, page numbers (PDF) and the document's own numbering. Documents that cannot be
+    parsed, such as scanned PDFs without a text layer, are marked failed with a reason.

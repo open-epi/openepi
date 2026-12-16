@@ -12,7 +12,8 @@ COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.13-slim
-RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin openepi
+RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin openepi \
+ && install -d -o 10001 -g 10001 -m 0750 /var/lib/openepi/files
 WORKDIR /app
 COPY --from=build --chown=root:root /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
