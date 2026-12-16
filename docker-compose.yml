@@ -14,6 +14,8 @@ x-backend: &backend
     OPENEPI_DATABASE_URL: postgresql://openepi:${OPENEPI_DB_PASSWORD:?set OPENEPI_DB_PASSWORD in .env}@db:5432/openepi
     OPENEPI_LOG_LEVEL: ${OPENEPI_LOG_LEVEL:-INFO}
     OPENEPI_MAX_UPLOAD_MB: ${OPENEPI_MAX_UPLOAD_MB:-25}
+    OPENEPI_FETCH_ALLOW_NETWORKS: ${OPENEPI_FETCH_ALLOW_NETWORKS:-[]}
+    OPENEPI_FETCH_ALLOW_PORTS: ${OPENEPI_FETCH_ALLOW_PORTS:-[80,443]}
   read_only: true  # the root filesystem; uploaded files go to the files volume
   tmpfs: [/tmp]
   volumes: [files:/var/lib/openepi/files]
@@ -60,6 +62,8 @@ services:
       OPENEPI_DATABASE_URL: postgresql://openepi:${OPENEPI_DB_PASSWORD:?set OPENEPI_DB_PASSWORD in .env}@db:5432/openepi
       OPENEPI_LOG_LEVEL: ${OPENEPI_LOG_LEVEL:-INFO}
       OPENEPI_MAX_UPLOAD_MB: ${OPENEPI_MAX_UPLOAD_MB:-25}
+      OPENEPI_FETCH_ALLOW_NETWORKS: ${OPENEPI_FETCH_ALLOW_NETWORKS:-[]}
+      OPENEPI_FETCH_ALLOW_PORTS: ${OPENEPI_FETCH_ALLOW_PORTS:-[80,443]}
       OPENEPI_WORKER_ID: worker-1
     depends_on:
       migrate: {condition: service_completed_successfully}

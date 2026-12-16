@@ -18,6 +18,7 @@ dependencies = [
     "python-docx>=1.1",
     "pdfminer.six>=20240706",
     "beautifulsoup4>=4.12",
+    "pyyaml>=6.0",
 ]
 
 [dependency-groups]
@@ -30,6 +31,7 @@ dev = [
     "pip-licenses>=5.0",
     "packaging>=24",
     "reportlab>=4.2",
+    "types-pyyaml>=6.0",
 ]
 
 [project.scripts]

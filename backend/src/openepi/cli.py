@@ -8,6 +8,7 @@
     openepi principal add --org SLUG --handle H [--service] --role R ... [--group G ...]
     openepi token create --org SLUG --handle H --name NAME
     openepi token revoke --org SLUG --handle H
+    openepi dataset fetch MANIFEST.yaml --org SLUG --as HANDLE [--accept-changed] [--pin OUT.yaml]
 
 Commands that print a token print only the token, on stdout, so it can be captured by a
 script. It is shown once and cannot be recovered.
@@ -18,8 +19,9 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from pathlib import Path
 
-from openepi.config import get_settings
+from openepi.config import Settings, get_settings
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -59,7 +61,51 @@ def _parser() -> argparse.ArgumentParser:
     t_rev = token.add_parser("revoke", help="revokes every token of a principal")
     t_rev.add_argument("--org", required=True)
     t_rev.add_argument("--handle", required=True)
+
+    dataset = sub.add_parser("dataset", help="public document datasets").add_subparsers(
+        dest="action", required=True
+    )
+    d_fetch = dataset.add_parser("fetch", help="fetch every document in a manifest into its source")
+    d_fetch.add_argument("manifest", type=Path)
+    d_fetch.add_argument("--org", required=True)
+    d_fetch.add_argument(
+        "--as", dest="handle", required=True, help="curator or admin the fetch is recorded as"
+    )
+    d_fetch.add_argument("--accept-changed", action="store_true", help="store documents whose bytes changed")
+    d_fetch.add_argument(
+        "--pin", type=Path, help="write the manifest with fetched sha256 values to this file"
+    )
     return parser
+
+
+def _dataset_fetch(args: argparse.Namespace, settings: Settings) -> int:
+    from openepi.infra import admin, datasets
+    from openepi.infra.auth import load_principal
+    from openepi.infra.blobs import BlobStore
+    from openepi.infra.db import connect
+
+    try:
+        manifest = datasets.load_manifest(args.manifest)
+    except (OSError, datasets.ManifestError) as exc:
+        raise admin.AdminError(str(exc)) from exc
+    with connect(settings.dsn(), autocommit=True) as conn:  # each document commits on its own
+        principal = load_principal(conn, admin.principal_id(conn, admin.org_id(conn, args.org), args.handle))
+        if principal is None or not principal.has_role("policy_owner"):
+            raise admin.AdminError(f"{args.handle!r} is disabled or is not a curator")
+        reports = datasets.run(
+            conn,
+            principal,
+            BlobStore(settings.storage_path),
+            manifest,
+            settings.fetch_policy(),
+            accept_changed=args.accept_changed,
+        )
+    for r in reports:
+        print(f"{r.outcome:<12} {r.ref}  {r.sha256 or '-'}  {r.detail}".rstrip())
+    if args.pin:
+        args.pin.write_text(datasets.pinned(manifest, reports), encoding="utf-8")
+    problems = sum(r.outcome in ("failed", "changed") for r in reports)
+    return 1 if problems else 0
 
 
 def _admin_command(args: argparse.Namespace, dsn: str) -> None:
@@ -128,6 +174,8 @@ def main(argv: list[str] | None = None) -> None:
         from openepi.infra.admin import AdminError
 
         try:
+            if args.command == "dataset":
+                sys.exit(_dataset_fetch(args, settings))
             _admin_command(args, settings.dsn())
         except AdminError as exc:
             sys.exit(f"openepi: {exc}")

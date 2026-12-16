@@ -24,7 +24,9 @@ from pydantic import BaseModel, Field
 
 from openepi.api.deps import Blobs, CurrentPrincipal, DbConn, require_role
 from openepi.infra import documents as store
+from openepi.infra import jobs
 from openepi.infra.auth import Principal
+from openepi.infra.fetch import FetchError, check_url
 from openepi.infra.upload_safety import UnsafeUploadError, check_upload
 
 router = APIRouter(prefix="/v1", tags=["documents"])
@@ -105,6 +107,20 @@ class IngestOut(BaseModel):
     seq: int
     created: bool = Field(description="False when identical bytes already existed; nothing new was stored")
     job_id: UUID | None
+
+
+class FetchIn(BaseModel):
+    url: str = Field(min_length=8, max_length=2048, examples=["https://example.org/policies/records.html"])
+    title: str | None = Field(default=None, max_length=500)
+    external_ref: str | None = Field(default=None, max_length=500)
+    document_id: UUID | None = None
+    version_label: str | None = Field(default=None, max_length=200)
+    effective_from: date | None = None
+    instrument_type: str | None = Field(default=None, max_length=100)
+
+
+class Queued(BaseModel):
+    job_id: UUID = Field(description="Follow it at GET /v1/jobs/{job_id}")
 
 
 class TextSlice(BaseModel):
@@ -188,6 +204,48 @@ async def upload_document(
     if not result.created:
         response.status_code = status.HTTP_200_OK
     return IngestOut(**result.__dict__)
+
+
+def _queue_fetch(
+    conn: DbConn, principal: Principal, request: Request, source_id: UUID, body: FetchIn
+) -> Queued:
+    try:
+        check_url(
+            body.url, request.app.state.settings.fetch_policy()
+        )  # fast feedback; re-checked when fetched
+    except FetchError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    payload: dict[str, Any] = {
+        "source_id": str(source_id),
+        "principal_id": str(principal.id),
+        **body.model_dump(mode="json", exclude_none=True),
+    }
+    job_id = jobs.enqueue(
+        conn, principal.org_id, "document.fetch", payload, created_by=f"{principal.kind}:{principal.handle}"
+    )
+    return Queued(job_id=job_id)
+
+
+@router.post("/sources/{source_id}/documents/from-url", response_model=Queued, status_code=202)
+def fetch_document(
+    source_id: UUID, body: FetchIn, request: Request, conn: DbConn, principal: Curator
+) -> Queued:
+    """Queue a fetch of a public web page or file into this source. Addresses that are not public
+    (internal networks, loopback, cloud metadata) are refused unless the operator allowed them."""
+    _found(store.get_source(conn, principal, source_id))
+    return _queue_fetch(conn, principal, request, source_id, body)
+
+
+@router.post("/documents/{document_id}/refetch", response_model=Queued, status_code=202)
+def refetch_document(document_id: UUID, request: Request, conn: DbConn, principal: Curator) -> Queued:
+    """Fetch the document's URL again. Changed bytes become a new version; the same bytes change nothing."""
+    target = store.refetch_target(conn, principal, document_id)
+    if target is None:
+        if store.get_document(conn, principal, document_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "not found")
+        raise HTTPException(status.HTTP_409_CONFLICT, "this document was not fetched from a URL")
+    source_id, url = target
+    return _queue_fetch(conn, principal, request, source_id, FetchIn(url=url, document_id=document_id))
 
 
 @router.get("/sources/{source_id}/documents", response_model=list[Document])
