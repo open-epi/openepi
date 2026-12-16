@@ -19,6 +19,7 @@ from typing import Any
 
 from openepi.config import Settings, get_settings
 from openepi.infra import jobs
+from openepi.infra.blobs import BlobStore
 from openepi.infra.db import Conn, connect
 
 log = logging.getLogger("openepi.worker")
@@ -44,6 +45,38 @@ def handler(kind: str) -> Callable[[Handler], Handler]:
 def _noop(conn: Conn, job: jobs.Job) -> dict[str, Any]:
     """Does nothing; used to check that a worker is processing jobs."""
     return {"ok": True}
+
+
+def blob_store() -> BlobStore:
+    """The file store handlers read from. Tests replace it."""
+    return BlobStore(get_settings().storage_path)
+
+
+@handler("document.parse")
+def _parse_document(conn: Conn, job: jobs.Job) -> dict[str, Any]:
+    """Parse a stored version into canonical text and provisions.
+
+    A document that cannot be parsed (no text layer, malformed file) is recorded as failed on
+    the version and the job succeeds: retrying would give the same answer. Any other error
+    (database, missing file) fails the job so the queue retries it.
+    """
+    from uuid import UUID
+
+    from openepi.infra import documents
+    from openepi.infra.parsers import ParseError, parse
+
+    version_id = UUID(str(job.payload["version_id"]))
+    version = documents.load_for_parse(conn, version_id)
+    if version is None:
+        return {"skipped": "already parsed or not found"}
+    data = blob_store().get(version["sha256"])
+    try:
+        parsed = parse(data, version["media_type"])
+    except ParseError as exc:
+        documents.mark_parse_failed(conn, version_id, version["org_id"], str(exc))
+        return {"parsed": False, "error": str(exc)}
+    count = documents.save_parsed(conn, version_id, version["org_id"], parsed)
+    return {"parsed": True, "provisions": count, "chars": len(parsed.text)}
 
 
 class _Heartbeat(threading.Thread):

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, PostgresDsn, SecretStr
@@ -25,6 +26,12 @@ class Settings(BaseSettings):
     worker_id: str = "worker-1"
     worker_poll_seconds: float = Field(default=5.0, gt=0)
     job_stale_after_seconds: int = Field(default=120, ge=10)
+    storage_path: Path = Path("/var/lib/openepi/files")
+    max_upload_mb: int = Field(default=25, ge=1, le=500)
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
 
     def dsn(self) -> str:
         value = self.database_url.get_secret_value()

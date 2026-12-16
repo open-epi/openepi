@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from openepi import __version__
 from openepi.config import Settings, get_settings
+from openepi.infra.blobs import BlobStore
 from openepi.infra.db import Conn, create_pool
 
 log = logging.getLogger("openepi.api")
@@ -40,6 +41,8 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         owned = pool is None
+        app.state.settings = settings
+        app.state.blobs = BlobStore(settings.storage_path)
         app.state.pool = pool or create_pool(settings.dsn(), settings.db_pool_min, settings.db_pool_max)
         if owned:
             app.state.pool.open(wait=False)
@@ -89,4 +92,8 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
         return Health(status="ok" if database == "ok" else "degraded", version=__version__, database=database)
 
     app.include_router(v1)
+    from openepi.api import documents, system
+
+    app.include_router(system.router)
+    app.include_router(documents.router)
     return app

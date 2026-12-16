@@ -19,7 +19,7 @@ ROOT = "openepi"
 
 ALLOWED = {
     "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "PSF-2.0", "PostgreSQL", "Zlib",
-    "Python-2.0", "Unlicense", "0BSD",
+    "Python-2.0", "Unlicense", "0BSD", "MIT-0", "MIT-CMU",
 }
 # Classifier / free-text names that map to allowed SPDX ids.
 ALIASES = {
