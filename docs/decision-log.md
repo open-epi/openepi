@@ -1,0 +1,56 @@
+# OpenEPI decision log
+
+Each entry is one of: **Approved**, **Recommended** (awaiting maintainer decision),
+**Assumption**, **Open question**, or **Legal** (needs counsel). Consequential technical
+decisions also get an ADR in [`adr/`](adr/).
+
+Last updated: 2026-12-16.
+
+## Approved
+
+| ID | Decision | Date |
+|---|---|---|
+| D-04 | Start engineering now. | 2026-12-16 |
+| D-10 | Web UI: React + TypeScript built with Vite as a static single-page app, served by Caddy, calling only the public `/v1` API via the generated TypeScript client. No Node.js server in production; not Next.js. | 2026-12-16 |
+| D-11 | MVP stack: Python 3.13, FastAPI, Pydantic; PostgreSQL 17 + pgvector; Postgres job queue; built-in parsers (Docling optional); Docker Compose + Caddy; REST + OpenAPI 3.1 under `/v1` (04). | 2026-12-16 |
+| D-15 | Models: one adapter speaking the OpenAI-compatible API (local servers, AI gateways, cloud), plus optional native Anthropic support. Local/self-hosted model by default; external providers opt-in per install and per source (ADR 0008). | 2026-12-16 |
+| D-16 | Repositories: `open-epi/openepi` (AGPL core) and `open-epi/openepi-sdk` (Apache-2.0); connectors repo later; one licence per repo (06 §8). | 2026-12-16 |
+| D-17 | First milestone: M1 "Evidence spine" (10 §1). | 2026-12-16 |
+| D-18 | MVP cuts: deterministic gap checks only, narrow "potential" conflicts, five relationship types, no rule engine (01 §2). | 2026-12-16 |
+| D-19 | Original implementation only: no code copied from other codebases; third-party code only as declared dependencies under allowed licences. | 2026-12-16 |
+| D-20 | YAML for human-written configuration (dataset manifests, benchmark cases, prompt definitions, source config, organization vocabularies), loaded only with a safe loader and validated against JSON Schema. JSON for the API. Secrets only in environment variables. | 2026-12-16 |
+| D-21 | Agent access: REST + OpenAPI for any framework; MCP adapter in milestone M2. | 2026-12-16 |
+| — | Repository is public; external contributions are not accepted until a contributor agreement exists. | 2026-12-16 |
+
+## Recommended, awaiting decision
+
+| ID | Decision | Recommendation | Reversible? |
+|---|---|---|---|
+| D-06 | Advisory, not enforcement | OpenEPI returns advisory, evidence-backed assessments and never blocks, enforces, routes or scores | Costly once relied on |
+| D-08 | Name | Trademark clearance of "OpenEPI" given the established OpenEpi toolkit; prepare alternatives | Yes, until widely promoted |
+| D-09a | AGPL variant | `AGPL-3.0-only` (subject to counsel) | Hard after first release |
+| D-09b | Contributor model | CLA or assignment with relicensing rights, plus a public commitment that contributions stay under an OSI-approved licence | Hard after contributions arrive |
+| D-12 | Docs and fixtures licence | CC-BY-4.0 (alternative CC0) | Hard after release |
+| D-13 | Language | English MVP; language-aware model; French post-MVP | Yes |
+| D-14 | Retention and deletion | Purge content, keep tombstone (hashes) and audit | Moderate |
+
+## Assumptions
+
+| ID | Assumption | Revisit when |
+|---|---|---|
+| A1–A6 | See 02 §10 | M2 evaluation |
+| A7 | One organization per install; `org_id` on every table | First multi-tenant hosting design |
+| A8 | Corpus per install ≤ 10⁴ documents in the first year | Load test at 10× |
+
+## Open questions
+
+| ID | Question |
+|---|---|
+| Q1 | Who are the first 3–5 pilot organizations? |
+| Q2 | Will an external policy practitioner help label benchmark cases? |
+| Q3 | Budget for hosted-model evaluation runs. |
+| Q5 | Which legal entity (or person) is the copyright holder named in `LICENSE` headers and the CLA? (L1) |
+
+## Legal items
+
+See [planning/06 §9](planning/06-licensing-and-repository.md#9-outstanding-legal-questions).

@@ -1,0 +1,64 @@
+# OpenEPI — Open Enterprise Policy Intelligence
+
+> **Status: pre-alpha. Nothing here is ready for use.** The repository currently holds the
+> planning documents and the engineering foundation. Features are listed below only once
+> they are implemented and tested.
+
+OpenEPI is an open-source policy intelligence engine. It turns an organization's policies,
+directives, standards and procedures into **verifiable, evidence-linked knowledge** that
+people, applications and AI agents can query. Every answer comes with exact citations,
+explicit uncertainty and support for human review.
+
+It is built for questions like these:
+
+- Which policies apply to this situation, and what do they require?
+- Who is accountable, and which approvals are needed?
+- Which exact provision, in which version, supports this conclusion?
+- Do requirements conflict, or reference something that no longer exists?
+- What can't be determined from the available policies?
+
+## What makes it different from a document chatbot
+
+- **Structure that persists.** Provisions, requirements and relationships are stored as
+  records with provenance. They are not rebuilt in a prompt every time.
+- **Evidence you can verify.** Every material claim points to an immutable document
+  version, a character span and a quote. Code checks the quote, not the model.
+- **Honest labelling.** Every record says whether it is source text, AI-extracted,
+  AI-inferred, AI-interpreted, human-reviewed or a human decision.
+- **Abstention on purpose.** "Insufficient information", "conflicting requirements" and
+  "human review required" are normal outcomes.
+- **Advisory, never authoritative.** OpenEPI does not approve, enforce or decide. People do.
+
+## Design at a glance
+
+- Self-hosted with Docker Compose: a FastAPI API and worker, PostgreSQL with pgvector, and
+  a static React UI behind Caddy.
+- Vendor-neutral models: any OpenAI-compatible endpoint (local servers, AI gateways or
+  cloud APIs). Local models are the default.
+- REST + OpenAPI for any application or agent framework. An MCP adapter is planned.
+
+See [`docs/planning/`](docs/planning/README.md) for the product definition, architecture,
+data model, security model, evaluation strategy and roadmap. See
+[`docs/decision-log.md`](docs/decision-log.md) and [`docs/adr/`](docs/adr/) for decisions.
+
+## Project status
+
+| Milestone | Scope | Status |
+|---|---|---|
+| M1 Evidence spine | Versioned ingestion, provisions, access-controlled search, verifiable evidence, deterministic cross-references | In progress |
+| M2 Structured intelligence | Statement extraction, relationships, cited assessments, review API, first benchmark vs RAG | Planned |
+| M3 Reviewable MVP | Potential conflicts, OIDC, web UI, offline verifier, release criteria | Planned |
+
+## Licence
+
+- Code: [GNU AGPLv3](LICENSE) (`AGPL-3.0-only`).
+- Documentation and synthetic fixtures: [CC-BY-4.0](LICENSES/CC-BY-4.0.txt).
+- Client SDKs and connectors will be released under Apache-2.0 in a separate repository.
+
+Per-file licensing follows the [REUSE](https://reuse.software) specification.
+
+## Contributing
+
+External contributions are **not yet accepted**. A contributor agreement is being prepared.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues as described in
+[SECURITY.md](SECURITY.md).
