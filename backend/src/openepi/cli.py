@@ -9,6 +9,7 @@
     openepi token create --org SLUG --handle H --name NAME
     openepi token revoke --org SLUG --handle H
     openepi embed backfill
+    openepi llm show | check
     openepi dataset fetch MANIFEST.yaml --org SLUG --as HANDLE [--accept-changed] [--pin OUT.yaml]
 
 Commands that print a token print only the token, on stdout, so it can be captured by a
@@ -81,7 +82,43 @@ def _parser() -> argparse.ArgumentParser:
         dest="action", required=True
     )
     embed.add_parser("backfill", help="queue embedding of every parsed version that lacks embeddings")
+
+    llm = sub.add_parser("llm", help="text generation model").add_subparsers(dest="action", required=True)
+    llm.add_parser("show", help="print the configured provider and model (no request is sent)")
+    llm.add_parser("check", help="send one fixed test prompt to the configured model and report the result")
     return parser
+
+
+def _llm_command(args: argparse.Namespace, settings: Settings) -> int:
+    from openepi.infra.llm import LLMError, Message, build_client
+
+    try:
+        config = settings.llm_config()
+    except ValueError as exc:
+        print(f"openepi: {exc}", file=sys.stderr)
+        return 2
+    if config is None:
+        print("text generation is off (OPENEPI_LLM_PROVIDER=none)")
+        return 0
+    endpoint = config.base_url or "Anthropic API (SDK default)"
+    print(f"provider: {config.provider}\nmodel:    {config.model}\nendpoint: {endpoint}")
+    if args.action == "show":
+        return 0
+    try:
+        completion = build_client(config).complete(
+            "You are a connectivity check. Answer with exactly one word.",
+            [Message("user", "Reply with the word OK.")],
+            max_output_tokens=4_000,
+        )
+    except LLMError as exc:
+        print(f"openepi: {exc}", file=sys.stderr)
+        return 1
+    if completion.refused:
+        print(f"openepi: model {completion.model!r} declined the test prompt", file=sys.stderr)
+        return 1
+    note = " (served by the refusal fallback)" if completion.served_by_fallback else ""
+    print(f"answered by {completion.model}{note}: {completion.text.strip()[:80]!r}")
+    return 0
 
 
 def _embed_backfill(settings: Settings) -> int:
@@ -202,6 +239,8 @@ def main(argv: list[str] | None = None) -> None:
         from openepi.infra.admin import AdminError
 
         try:
+            if args.command == "llm":
+                sys.exit(_llm_command(args, settings))
             if args.command == "embed":
                 sys.exit(_embed_backfill(settings))
             if args.command == "dataset":

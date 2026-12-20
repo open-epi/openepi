@@ -117,6 +117,11 @@ prompt id + version + text hash on every call; model id, tokens, latency, cost e
 persisted; budget guard; documents fenced as data; per-install allow-list of providers;
 deterministic settings (temperature 0 where supported) with recorded seeds.
 
+Update 2026-12-20 (D-23, ADR 0009): Claude through the official `anthropic` SDK is the default
+provider; OpenAI, Gemini and local servers go through the OpenAI-compatible adapter. Current
+Claude models reject sampling parameters such as temperature, so determinism there rests on
+structured outputs and recorded prompts, not on temperature.
+
 ## 8. Relationship representation
 
 | Option | Fit at MVP scale | Ops | Query power | Licence | Verdict |

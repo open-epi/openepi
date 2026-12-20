@@ -36,6 +36,7 @@ class EmbeddingConfig:
     query_instruction: str = ""
     batch_size: int = 32
     timeout_seconds: float = 60.0
+    send_dimensions: bool = False  # ask the server for `dimensions`-length vectors (OpenAI-style parameter)
 
 
 class EmbeddingClient:
@@ -55,7 +56,14 @@ class EmbeddingClient:
     def _embed(self, inputs: list[str]) -> list[list[float]]:
         if not inputs:
             return []
-        body = json.dumps({"model": self.config.model, "input": inputs, "encoding_format": "float"}).encode()
+        request_body: dict[str, Any] = {
+            "model": self.config.model,
+            "input": inputs,
+            "encoding_format": "float",
+        }
+        if self.config.send_dimensions:
+            request_body["dimensions"] = self.config.dimensions
+        body = json.dumps(request_body).encode()
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
