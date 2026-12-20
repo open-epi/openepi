@@ -88,3 +88,16 @@ All notable changes to this project are documented here. The format follows
   `GET /v1/quality/references`, which lists broken, ambiguous and superseded references.
   `openepi references backfill` scans versions parsed earlier. Row-level security covers
   the new tables.
+- First benchmark (M1, part 7): SYN-MUNI, ten synthetic versions of nine policies of a
+  fictional town (CC-BY-4.0), hand-labelled outlines and cross-references, and 31 labelled
+  cases. `python -m openepi.evaluation` runs the fast suite in a rolled-back transaction as
+  the API's database role, scores parse success, section fidelity, idempotency, quote
+  round-trip, retrieval recall, version correctness, access leaks, cross-reference
+  precision and status accuracy, and quality-list precision and recall against the planning
+  bars, and writes JSON and Markdown reports. CI runs it on every pull request.
+
+### Fixed
+
+- A superseded version with no recorded end date was treated as in effect on every later
+  date. It now ends the day before the next version of its document takes effect (search,
+  cross-reference resolution and evidence verification). Found by benchmark case S23.

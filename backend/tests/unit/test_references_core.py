@@ -20,6 +20,7 @@ def _found(text: str) -> list[tuple[str, str | None, str | None]]:
             ("references", "Directive on the Management of Procurement", None)]),
         ("The Financial Administration Act applies.", [("references", "Financial Administration Act", None)]),
         ("The Code of Conduct governs.", [("references", "Code of Conduct", None)]),
+        ("and the Access to Information Act.", [("references", "Access to Information Act", None)]),
         ("All Information Technology Acceptable Use Policy rules", [
             ("references", "Information Technology Acceptable Use Policy", None)]),
         # two titles joined by "and the" stay two titles

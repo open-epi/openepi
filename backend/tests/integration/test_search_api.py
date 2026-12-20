@@ -59,9 +59,11 @@ def test_only_current_versions_unless_asked(world: World) -> None:
     assert [h["seq"] for h in _search(world, q="ten years")] == [2]
     old = _search(world, q="seven years", include_superseded="true")
     assert [(h["seq"], h["version_status"]) for h in old] == [(1, "superseded")]
-    # As of 2022, v1 was in effect (from 2020, no end date recorded) and v2 was not yet.
+    # As of 2022, v1 was in effect (from 2020) and v2 was not yet.
     assert [h["seq"] for h in _search(world, q="years", as_of="2022-06-01")] == [1, 1]  # 2. Retention + 2.1
-    assert {h["seq"] for h in _search(world, q="years", as_of="2026-01-01")} == {1, 2}
+    # v1 has no recorded end date, so it ends the day before v2 takes effect.
+    assert {h["seq"] for h in _search(world, q="years", as_of="2026-01-01")} == {2}
+    assert {h["seq"] for h in _search(world, q="years", as_of="2024-12-31")} == {1}
 
 
 def test_filters_by_source_and_document(world: World) -> None:
