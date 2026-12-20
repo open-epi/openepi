@@ -76,7 +76,45 @@ def _parse_document(conn: Conn, job: jobs.Job) -> dict[str, Any]:
         documents.mark_parse_failed(conn, version_id, version["org_id"], str(exc))
         return {"parsed": False, "error": str(exc)}
     count = documents.save_parsed(conn, version_id, version["org_id"], parsed)
+    if get_settings().embeddings_url:
+        jobs.enqueue(conn, version["org_id"], EMBED_JOB, {"version_id": str(version_id)}, created_by="system")
     return {"parsed": True, "provisions": count, "chars": len(parsed.text)}
+
+
+EMBED_JOB = "document.embed"
+
+
+@handler(EMBED_JOB)
+def _embed_document(conn: Conn, job: jobs.Job) -> dict[str, Any]:
+    """Embed the provisions of a parsed version that have no embedding for the configured model.
+
+    A failing or unreachable embedding server fails the job, so the queue retries it later;
+    keyword search works meanwhile.
+    """
+    from uuid import UUID
+
+    from openepi.infra.embeddings import to_pgvector
+
+    settings = get_settings()
+    client = settings.embedding_client()
+    if client is None:
+        return {"skipped": "embeddings are not configured"}
+    version_id = UUID(str(job.payload["version_id"]))
+    rows = conn.execute(
+        """SELECT ps.provision_id, ps.body FROM provision_search ps
+           WHERE ps.version_id = %s AND NOT EXISTS (
+               SELECT 1 FROM provision_embedding e WHERE e.provision_id = ps.provision_id AND e.model = %s)
+           ORDER BY ps.provision_id""",
+        (version_id, settings.embeddings_model),
+    ).fetchall()
+    vectors = client.embed_documents([r["body"] for r in rows])
+    for row, vector in zip(rows, vectors, strict=True):
+        conn.execute(
+            """INSERT INTO provision_embedding (provision_id, model, version_id, embedding)
+               VALUES (%s, %s, %s, %s::vector) ON CONFLICT DO NOTHING""",
+            (row["provision_id"], settings.embeddings_model, version_id, to_pgvector(vector)),
+        )
+    return {"embedded": len(rows), "model": settings.embeddings_model}
 
 
 FETCH_META = ("external_ref", "document_id", "title", "version_label", "effective_from", "instrument_type")

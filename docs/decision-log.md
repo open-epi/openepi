@@ -4,7 +4,7 @@ Each entry is one of: **Approved**, **Recommended** (awaiting maintainer decisio
 **Assumption**, **Open question**, or **Legal** (needs counsel). Consequential technical
 decisions also get an ADR in [`adr/`](adr/).
 
-Last updated: 2026-12-16.
+Last updated: 2026-12-20.
 
 ## Approved
 
@@ -20,6 +20,7 @@ Last updated: 2026-12-16.
 | D-19 | Original implementation only: no code copied from other codebases; third-party code only as declared dependencies under allowed licences. | 2026-12-16 |
 | D-20 | YAML for human-written configuration (dataset manifests, benchmark cases, prompt definitions, source config, organization vocabularies), loaded only with a safe loader and validated against JSON Schema. JSON for the API. Secrets only in environment variables. | 2026-12-16 |
 | D-21 | Agent access: REST + OpenAPI for any framework; MCP adapter in milestone M2. | 2026-12-16 |
+| D-22 | Default embedding model: Qwen3-Embedding-0.6B (Apache-2.0 weights; 1024-dimension vectors; English and French), served locally through any OpenAI-compatible server. Semantic search stays off until an operator configures an embedding endpoint; keyword search works without one. Changing the default model later means re-embedding. | 2026-12-20 |
 | — | Repository is public; external contributions are not accepted until a contributor agreement exists. | 2026-12-16 |
 
 ## Recommended, awaiting decision

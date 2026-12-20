@@ -65,3 +65,13 @@ All notable changes to this project are documented here. The format follows
     evidence. The API switches to the `openepi_app` role, which owns nothing and cannot
     bypass the policies, and sets the caller's organization, admin flag and access groups
     per transaction. Without that context the role sees nothing.
+- Semantic search (M1, part 5b):
+  - Default embedding model recorded as decision D-22: Qwen3-Embedding-0.6B, 1024
+    dimensions, served locally through any OpenAI-compatible API.
+  - Embeddings adapter (standard library only), off unless `OPENEPI_EMBEDDINGS_URL` is set.
+  - `provision_embedding` (pgvector, HNSW cosine index, per model, row-level security) and a
+    `document.embed` job queued after parsing; `openepi embed backfill` for existing content.
+  - `GET /v1/search?mode=auto|keyword|semantic|hybrid`: hybrid fuses keyword and semantic
+    rankings by reciprocal rank; each hit says what matched it. If the embedding server is
+    down, hybrid falls back to keyword and semantic answers 503.
+  - Optional `models` profile in Docker Compose with a local Ollama server.

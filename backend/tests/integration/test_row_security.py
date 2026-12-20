@@ -17,7 +17,15 @@ from tests.integration.conftest import World, make_source
 
 pytestmark = pytest.mark.db
 
-TABLES = ("source", "document", "document_version", "provision", "provision_search", "evidence")
+TABLES = (
+    "source",
+    "document",
+    "document_version",
+    "provision",
+    "provision_search",
+    "provision_embedding",
+    "evidence",
+)
 
 
 @pytest.fixture
