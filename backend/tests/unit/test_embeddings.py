@@ -54,3 +54,10 @@ def test_settings_build_a_client_only_when_configured() -> None:
 
 def test_pgvector_text_form() -> None:
     assert to_pgvector([0.5, -1, 2e-9]) == "[0.5,-1.0,2e-09]"
+
+
+def test_dimensions_are_sent_only_when_asked() -> None:
+    with fake_embedding_server() as srv:
+        _client(srv.url).embed_query("x")
+        _client(srv.url, send_dimensions=True).embed_query("x")
+    assert "dimensions" not in srv.requests[0] and srv.requests[1]["dimensions"] == DIMS

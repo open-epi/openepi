@@ -13,7 +13,7 @@ Last updated: 2026-12-20.
 | D-04 | Start engineering now. | 2026-12-16 |
 | D-10 | Web UI: React + TypeScript built with Vite as a static single-page app, served by Caddy, calling only the public `/v1` API via the generated TypeScript client. No Node.js server in production; not Next.js. | 2026-12-16 |
 | D-11 | MVP stack: Python 3.13, FastAPI, Pydantic; PostgreSQL 17 + pgvector; Postgres job queue; built-in parsers (Docling optional); Docker Compose + Caddy; REST + OpenAPI 3.1 under `/v1` (04). | 2026-12-16 |
-| D-15 | Models: one adapter speaking the OpenAI-compatible API (local servers, AI gateways, cloud), plus optional native Anthropic support. Local/self-hosted model by default; external providers opt-in per install and per source (ADR 0008). | 2026-12-16 |
+| D-15 | Models: one adapter speaking the OpenAI-compatible API (local servers, AI gateways, cloud), plus optional native Anthropic support. Local/self-hosted model by default; external providers opt-in per install and per source (ADR 0008). The default provider was changed by D-23. | 2026-12-16 |
 | D-16 | Repositories: `open-epi/openepi` (AGPL core) and `open-epi/openepi-sdk` (Apache-2.0); connectors repo later; one licence per repo (06 §8). | 2026-12-16 |
 | D-17 | First milestone: M1 "Evidence spine" (10 §1). | 2026-12-16 |
 | D-18 | MVP cuts: deterministic gap checks only, narrow "potential" conflicts, five relationship types, no rule engine (01 §2). | 2026-12-16 |
@@ -21,6 +21,7 @@ Last updated: 2026-12-20.
 | D-20 | YAML for human-written configuration (dataset manifests, benchmark cases, prompt definitions, source config, organization vocabularies), loaded only with a safe loader and validated against JSON Schema. JSON for the API. Secrets only in environment variables. | 2026-12-16 |
 | D-21 | Agent access: REST + OpenAPI for any framework; MCP adapter in milestone M2. | 2026-12-16 |
 | D-22 | Default embedding model: Qwen3-Embedding-0.6B (Apache-2.0 weights; 1024-dimension vectors; English and French), served locally through any OpenAI-compatible server. Semantic search stays off until an operator configures an embedding endpoint; keyword search works without one. Changing the default model later means re-embedding. | 2026-12-20 |
+| D-23 | Text generation: Claude (`claude-opus-5-5`, through Anthropic's official Python SDK, Apache-2.0) is the default provider for now. Operators can choose OpenAI, Google Gemini, or any OpenAI-compatible server, including local models, with `OPENEPI_LLM_PROVIDER`; `none` turns generation off. Nothing is sent until an operator provides credentials and a feature calls the model. Embeddings stay a separate choice (D-22), since Anthropic offers no embedding model. Per-source rules that forbid external models remain planned (ADR 0009, which replaces the default in ADR 0008). | 2026-12-20 |
 | — | Repository is public; external contributions are not accepted until a contributor agreement exists. | 2026-12-16 |
 
 ## Recommended, awaiting decision

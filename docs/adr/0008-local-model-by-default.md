@@ -1,6 +1,6 @@
 # 8. Local/self-hosted model by default; external providers opt-in
 
-Date: 2026-12-16 · Status: proposed
+Date: 2026-12-16 · Status: default provider superseded by [ADR 0009](0009-model-provider-choice.md); the rest stands
 
 ## Context
 Policies can be confidential; data sovereignty and vendor neutrality are principles.

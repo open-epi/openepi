@@ -15,6 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 if TYPE_CHECKING:
     from openepi.infra.embeddings import EmbeddingClient
     from openepi.infra.fetch import FetchPolicy
+    from openepi.infra.llm import LLMClient, LLMConfig
 
 
 class Settings(BaseSettings):
@@ -64,6 +65,11 @@ class Settings(BaseSettings):
     )
     embeddings_batch_size: int = Field(default=32, ge=1, le=512)
     embeddings_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    embeddings_send_dimensions: bool = Field(
+        default=False,
+        description="Send `dimensions: 1024` with each request, for hosted models that can shorten their "
+        "vectors (e.g. OpenAI text-embedding-3).",
+    )
 
     def embedding_client(self) -> EmbeddingClient | None:
         if not self.embeddings_url:
@@ -79,8 +85,69 @@ class Settings(BaseSettings):
                 query_instruction=self.embeddings_query_instruction,
                 batch_size=self.embeddings_batch_size,
                 timeout_seconds=self.embeddings_timeout_seconds,
+                send_dimensions=self.embeddings_send_dimensions,
             )
         )
+
+    llm_provider: Literal["anthropic", "openai", "gemini", "openai_compatible", "none"] = Field(
+        default="anthropic",
+        description="Who generates text: Claude (default), OpenAI, Google Gemini, any OpenAI-compatible "
+        "server such as a local Ollama or vLLM, or none. Prompts include document text.",
+    )
+    llm_model: str | None = Field(
+        default=None, description="Model id. Default for anthropic: claude-opus-5-5; required otherwise."
+    )
+    llm_base_url: str | None = Field(
+        default=None,
+        description="Endpoint override. Required for openai_compatible, e.g. http://ollama:11434/v1.",
+    )
+    llm_api_key: SecretStr | None = Field(
+        default=None,
+        description="Provider key. For anthropic, unset means the SDK's own lookup (ANTHROPIC_API_KEY or "
+        "an `ant auth login` profile).",
+    )
+    llm_max_output_tokens: int = Field(default=16_000, ge=256, le=128_000)
+    llm_timeout_seconds: float = Field(default=300.0, gt=0, le=1800)
+    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+    llm_refusal_fallbacks: bool = Field(
+        default=True,
+        description="Claude only: if the model declines, let Anthropic retry on its default fallback model.",
+    )
+    llm_token_field: Literal["max_tokens", "max_completion_tokens"] | None = Field(
+        default=None,
+        description="OpenAI-compatible only: name of the output limit field (default per provider).",
+    )
+
+    def llm_config(self) -> LLMConfig | None:
+        """The resolved model configuration, or None when text generation is off."""
+        from openepi.infra.llm import LLMConfig
+
+        if self.llm_provider == "none":
+            return None
+        preset_url, preset_model, preset_field = _LLM_PRESETS[self.llm_provider]
+        model = self.llm_model or preset_model
+        if not model:
+            raise ValueError(f"OPENEPI_LLM_MODEL is required for provider {self.llm_provider!r}")
+        base_url = self.llm_base_url or preset_url
+        if self.llm_provider != "anthropic" and not base_url:
+            raise ValueError("OPENEPI_LLM_BASE_URL is required for provider 'openai_compatible'")
+        return LLMConfig(
+            provider=self.llm_provider,
+            model=model,
+            api_key=(self.llm_api_key.get_secret_value() if self.llm_api_key else None) or None,
+            base_url=base_url,
+            max_output_tokens=self.llm_max_output_tokens,
+            timeout_seconds=self.llm_timeout_seconds,
+            effort=self.llm_effort,
+            refusal_fallbacks=self.llm_refusal_fallbacks,
+            token_field=self.llm_token_field or preset_field,
+        )
+
+    def llm_client(self) -> LLMClient | None:
+        from openepi.infra.llm import build_client
+
+        config = self.llm_config()
+        return build_client(config) if config else None
 
     def fetch_policy(self) -> FetchPolicy:
         from openepi.infra.fetch import FetchPolicy
@@ -97,6 +164,15 @@ class Settings(BaseSettings):
         value = self.database_url.get_secret_value()
         PostgresDsn(value)  # validates the URL shape
         return value
+
+
+# provider -> (default endpoint, default model, output limit field)
+_LLM_PRESETS: dict[str, tuple[str | None, str | None, Literal["max_tokens", "max_completion_tokens"]]] = {
+    "anthropic": (None, "claude-opus-5-5", "max_tokens"),
+    "openai": ("https://api.openai.com/v1", None, "max_completion_tokens"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", None, "max_tokens"),
+    "openai_compatible": (None, None, "max_tokens"),
+}
 
 
 @lru_cache(maxsize=1)

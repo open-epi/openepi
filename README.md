@@ -33,8 +33,8 @@ It is built for questions like these:
 
 - Self-hosted with Docker Compose: a FastAPI API and worker, PostgreSQL with pgvector, and
   a static React UI behind Caddy.
-- Vendor-neutral models: any OpenAI-compatible endpoint (local servers, AI gateways or
-  cloud APIs). Local models are the default.
+- Your choice of model: Claude (the default), OpenAI, Google Gemini, or a local model through
+  any OpenAI-compatible server.
 - REST + OpenAPI for any application or agent framework. An MCP adapter is planned.
 
 See [`docs/planning/`](docs/planning/README.md) for the product definition, architecture,
@@ -96,6 +96,24 @@ docker compose up -d && docker compose run --rm api openepi embed backfill
 
 Document text is sent to whichever embeddings endpoint is configured. Keep it local unless
 your organization has approved an external provider for that content.
+
+### Choosing a model
+
+Text generation uses Claude by default (`claude-opus-5-5`). Set the provider in `.env`:
+
+| Provider | Settings |
+|---|---|
+| Claude (default) | `OPENEPI_LLM_API_KEY` or `ANTHROPIC_API_KEY` |
+| OpenAI | `OPENEPI_LLM_PROVIDER=openai`, `OPENEPI_LLM_MODEL`, `OPENEPI_LLM_API_KEY` |
+| Google Gemini | `OPENEPI_LLM_PROVIDER=gemini`, `OPENEPI_LLM_MODEL`, `OPENEPI_LLM_API_KEY` |
+| Local (Ollama, vLLM, llama.cpp, LM Studio) | `OPENEPI_LLM_PROVIDER=openai_compatible`, `OPENEPI_LLM_BASE_URL`, `OPENEPI_LLM_MODEL` |
+| Off | `OPENEPI_LLM_PROVIDER=none` |
+
+`openepi llm show` prints the configuration without sending anything; `openepi llm check`
+sends one fixed test prompt. Prompts will include policy text, so pick a provider your
+organization has approved for that content. Embeddings are configured separately (above):
+Anthropic offers no embedding model, so use the local default, or a hosted model at 1024
+dimensions with `OPENEPI_EMBEDDINGS_SEND_DIMENSIONS=true`.
 
 Access to sources, documents, versions, provisions and evidence is enforced twice: by the
 application's queries and by Postgres row-level security. The API runs as a database role

@@ -75,3 +75,9 @@ All notable changes to this project are documented here. The format follows
     rankings by reciprocal rank; each hit says what matched it. If the embedding server is
     down, hybrid falls back to keyword and semantic answers 503.
   - Optional `models` profile in Docker Compose with a local Ollama server.
+- Model choice (D-23): text generation through Claude by default (`claude-opus-5-5`, official
+  `anthropic` SDK, adaptive thinking, structured outputs, refusal handling with Anthropic's
+  server-side fallback), or OpenAI, Google Gemini, or any OpenAI-compatible local server,
+  chosen with `OPENEPI_LLM_PROVIDER`. `openepi llm show` and `openepi llm check`. Hosted
+  embedding models can be asked for 1024-dimension vectors
+  (`OPENEPI_EMBEDDINGS_SEND_DIMENSIONS`). No product feature calls the model yet.
