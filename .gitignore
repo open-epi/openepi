@@ -28,3 +28,4 @@ backups/
 .idea/
 .vscode/
 .DS_Store
+benchmark-report/

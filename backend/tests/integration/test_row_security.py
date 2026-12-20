@@ -25,6 +25,8 @@ TABLES = (
     "provision_search",
     "provision_embedding",
     "evidence",
+    "text_reference",
+    "reference_extraction",
 )
 
 
@@ -38,7 +40,7 @@ def seeded(world: World) -> dict[str, uuid.UUID]:
     fin = make_source(world, "Finance", ("finance",))
     world.client.post(
         f"/v1/sources/{fin}/documents",
-        files={"file": ("f.md", b"# F\n\nFinance only.\n")},
+        files={"file": ("f.md", b"# F\n\nFinance only. See the Payroll Policy.\n")},
         headers=world.admin,
     )
     world.run_jobs()
@@ -86,6 +88,7 @@ def test_group_members_see_only_their_sources(
     set_access_context(app_conn, world.org_id, False, [seeded["hr"]])
     hr = _counts(app_conn, world.org_id)
     assert hr["source"] == 1 and hr["document"] == 1 and hr["evidence"] == 1 and hr["provision"] == 6
+    assert hr["text_reference"] == 1 and hr["reference_extraction"] == 1  # "Records Policy"
     titles = [r["title"] for r in app_conn.execute("SELECT title FROM document").fetchall()]
     assert titles == ["a.md"]
     app_conn.rollback()  # the context is per transaction
@@ -93,6 +96,7 @@ def test_group_members_see_only_their_sources(
     set_access_context(app_conn, world.org_id, False, [seeded["finance"]])
     fin = _counts(app_conn, world.org_id)
     assert fin["document"] == 1 and fin["evidence"] == 0
+    assert fin["text_reference"] == 1 and fin["reference_extraction"] == 1
     assert (
         "Finance only."
         in app_conn.execute("SELECT canonical_text FROM document_version").fetchone()["canonical_text"]

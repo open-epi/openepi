@@ -64,6 +64,9 @@ ignore = ["S101"]
 "src/openepi/infra/documents.py" = ["S608"]
 "src/openepi/infra/evidence.py" = ["S608"]
 "src/openepi/infra/search.py" = ["S608"]
+"src/openepi/infra/references.py" = ["S608"]
+# Typographic apostrophes and dashes are matched on purpose.
+"src/openepi/core/references.py" = ["RUF001"]
 "tests/**" = ["S105", "S106", "S608"]
 
 [tool.mypy]
@@ -86,4 +89,4 @@ forbidden_modules = ["openepi.infra", "openepi.api", "openepi.worker", "fastapi"
 [[tool.importlinter.contracts]]
 name = "Layers: interfaces above infrastructure above core"
 type = "layers"
-layers = ["openepi.cli", "openepi.api | openepi.worker", "openepi.infra", "openepi.core"]
+layers = ["openepi.cli | openepi.evaluation", "openepi.api | openepi.worker", "openepi.infra", "openepi.core"]
