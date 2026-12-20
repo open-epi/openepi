@@ -76,6 +76,22 @@ curl -s localhost:8080/v1/jobs/<job id> -H "$AUTH"          # status and result
 curl -s -X POST localhost:8080/v1/documents/<document id>/refetch -H "$AUTH"
 ```
 
+Evidence pins exact words to an exact place in an exact version. Cite by quote (typography
+such as curly quotes, dashes and line breaks is ignored, but the words must occur exactly
+once) or by character span, then verify at any time:
+
+```sh
+curl -s -X POST localhost:8080/v1/evidence -H "$AUTH" -H 'content-type: application/json' \
+     -d '{"version_id": "<version id>", "quote": "Records must be kept for seven years."}'
+curl -s localhost:8080/v1/evidence/<evidence id> -H "$AUTH"            # quote, location, context
+curl -s "localhost:8080/v1/evidence/<evidence id>/verify?as_of=2025-01-01" -H "$AUTH"
+```
+
+Verification re-checks that the quote is still the text at the span, that the text and the
+stored file still match their SHA-256 hashes, and that the version was in effect on the
+date asked about. `verified` says the words are really there; it does not say that any claim
+built on them is correct.
+
 A dataset manifest (YAML) lists public documents to fetch into a source, optionally pinned
 by SHA-256 so a changed publication is reported instead of silently stored. The format is
 described in `backend/src/openepi/infra/datasets.py`.

@@ -61,6 +61,7 @@ ignore = ["S101"]
 [tool.ruff.lint.per-file-ignores]
 # Queries there interpolate only module-level SQL fragments; all values are bound parameters.
 "src/openepi/infra/documents.py" = ["S608"]
+"src/openepi/infra/evidence.py" = ["S608"]
 "tests/**" = ["S105", "S106", "S608"]
 
 [tool.mypy]
