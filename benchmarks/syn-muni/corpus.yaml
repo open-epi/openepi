@@ -7,6 +7,8 @@
 #   references  every explicit cross-reference a reader with full access should get, with
 #               its status. `status_staff` is the status for a reader without the
 #               hr-confidential group, where it differs.
+#   terms       every defined term, with the rule that should find it
+#   dates       every effective, approved or review date the text states
 id: syn-muni
 version: 1
 callers:
@@ -25,11 +27,17 @@ documents:
     versions:
       - file: code-of-conduct.md
         outline: ["Code of Conduct", "1. Purpose", "2. Conflicts of interest", "2.1 Disclosure", "2.2 Gifts",
-                  "3. Use of town resources", "4. Complaints"]
+                  "3. Use of town resources", "4. Complaints", "5. Definitions"]
         references:
           - {mention: Procurement Policy, status: resolved}
           - {mention: IT Acceptable Use Policy, status: resolved}
           - {mention: Workplace Investigations Procedure, status: resolved, status_staff: unresolved_document}
+        terms:
+          - {term: Town, rule: alias}
+          - {term: Employee, rule: quoted_means}
+          - {term: Supplier, rule: definitions_list}
+        dates:
+          - {role: approved, value: 2023-03-15}
 
   - key: travel
     title: Travel and Expense Policy
@@ -40,6 +48,9 @@ documents:
         effective_from: 2021-01-01
         references:
           - {mention: section 3, status: resolved}
+        terms: []
+        dates:
+          - {role: effective, value: 2021-01-01}
       - file: travel-expense-2024.md
         version_label: "2024"
         effective_from: 2024-04-01
@@ -48,6 +59,10 @@ documents:
         references:
           - {mention: section 3, status: resolved}
           - {mention: Records Management Policy, status: resolved}
+        terms: []
+        dates:
+          - {role: effective, value: 2024-04-01}
+          - {role: review, value: 2027-03-31}
 
   - key: procurement
     title: Procurement Policy
@@ -63,6 +78,8 @@ documents:
           - {mention: Appendix B, status: resolved}
           - {mention: Records Management Policy, status: resolved}
           - {mention: section 7, status: unresolved_section}  # seeded: no section 7
+        terms: []  # a quoted word without "means" is not a definition
+        dates: []  # a date without a cue is not recorded
 
   - key: records
     title: Records Management Policy
@@ -72,6 +89,9 @@ documents:
         references:
           - {mention: Privacy Policy, status: resolved}
           - {mention: Access to Information Bylaw, status: unresolved_document}  # seeded: external
+        terms:
+          - {term: Record, rule: quoted_means}
+        dates: []
 
   - key: privacy
     title: Privacy Policy
@@ -80,6 +100,9 @@ documents:
       - file: privacy.md
         references:
           - {mention: section 3.2 of the Records Management Policy, status: resolved}
+        terms:
+          - {term: personal information, rule: quoted_means}
+        dates: []
 
   - key: it
     title: IT Acceptable Use Policy
@@ -91,15 +114,21 @@ documents:
         references:
           - {mention: Code of Conduct, status: resolved}
           - {mention: Telework Policy, status: superseded_target}  # seeded: replaced by the guideline
+        terms: []
+        dates: []
 
   - key: remote
     title: Remote Work Guideline
     source: Town policies
     versions:
       - file: remote-work-guideline.md
+        effective_from: 2024-09-01
         references:
           - {mention: Telework Policy, kind: supersedes, status: resolved}
           - {mention: section 1 of the IT Acceptable Use Policy, status: resolved}
+        terms: []
+        dates:
+          - {role: effective, value: 2024-09-01}
 
   - key: telework
     title: Telework Policy
@@ -108,6 +137,8 @@ documents:
       - file: telework-policy.txt
         outline: []  # plain text has no headings
         references: []
+        terms: []
+        dates: []
 
   - key: investigations
     title: Workplace Investigations Procedure
@@ -116,3 +147,5 @@ documents:
       - file: workplace-investigations.md
         references:
           - {mention: section 4 of the Code of Conduct, status: resolved}
+        terms: []
+        dates: []

@@ -185,7 +185,7 @@ def test_backfill_command(world: World, corpus: dict[str, Any], capsys: pytest.C
     world.conn.commit()
     assert _references_backfill(world.settings) == 0
     # 6 stored: the 5 listed below and the document's own title in its first heading
-    assert "scanned 1 version(s); 6 cross-reference(s) found" in capsys.readouterr().out
+    assert "scanned 1 version(s); 6 cross-reference(s), 0 defined term(s)" in capsys.readouterr().out
     assert len(_get(world, f"/v1/document-versions/{version}/references", world.reader)) == 5
 
 
@@ -194,3 +194,24 @@ def test_mentions_cannot_be_edited(world: World, corpus: dict[str, Any]) -> None
 
     with pytest.raises(psycopg.errors.IntegrityConstraintViolation):
         world.conn.execute("UPDATE text_reference SET mention = 'x'")
+
+
+def test_defined_terms_and_dates(world: World) -> None:
+    hr = make_source(world)
+    text = (
+        b'# Records Policy\n\n## 1. Purpose\n\n"Record" means any information. '
+        b"It takes effect on 2024-04-01.\n\n"
+        b"## 2. Definitions\n\n- Custodian: the person who keeps a record.\n"
+    )
+    up = _upload(world, hr, text, "Records Policy")
+    world.run_jobs()
+    url = f"/v1/document-versions/{up['version_id']}"
+    terms = _get(world, url + "/defined-terms", world.reader)
+    assert [(t["term"], t["rule"], t["provision_path"]) for t in terms] == [
+        ("Record", "quoted_means", "1.1"),
+        ("Custodian", "definitions_list", "1.2"),
+    ]
+    dates = _get(world, url + "/dates", world.reader)
+    assert [(d["role"], d["value"]) for d in dates] == [("effective", "2024-04-01")]
+    assert world.client.get(url + "/defined-terms", headers=world.outsider).status_code == 404
+    assert world.client.get(url + "/dates", headers=world.outsider).status_code == 404

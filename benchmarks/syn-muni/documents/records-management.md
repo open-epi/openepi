@@ -4,7 +4,7 @@ Synthetic test document. The Town of Fernhollow and its policies are fictional.
 
 ## 1. Purpose
 
-This Policy governs how town records are created, kept and disposed of.
+This Policy governs how town records are created, kept and disposed of. "Record" means any information created or received by the town, in any format.
 
 ## 2. Responsibilities
 

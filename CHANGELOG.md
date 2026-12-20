@@ -98,6 +98,14 @@ All notable changes to this project are documented here. The format follows
 - `PATCH /v1/document-versions/{id}` (policy owners and administrators): set a version's
   label, effective dates or status. Making a version current supersedes the document's other
   current version; every change is audited with before and after values (backlog E1.5).
+- Defined terms and dates (backlog E4.2): when a version is parsed, OpenEPI records terms
+  defined in its text ("X" means ..., (the "X"), and entries in a Definitions section) and
+  dated statements (effective, approved and review dates), each with its location, using
+  documented rules and no model. `GET /v1/document-versions/{id}/defined-terms` and
+  `GET /v1/document-versions/{id}/dates` list them. `openepi extract backfill` scans versions
+  parsed earlier (`openepi references backfill` remains as an alias). The synthetic
+  benchmark labels terms and dates and scores their precision, recall and effective-date
+  accuracy.
 
 ### Fixed
 

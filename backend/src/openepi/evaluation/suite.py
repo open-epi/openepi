@@ -30,12 +30,24 @@ class ExpectedReference(_Strict):
     status_staff: Status | None = None
 
 
+class ExpectedTerm(_Strict):
+    term: str
+    rule: Literal["quoted_means", "definitions_list", "alias"]
+
+
+class ExpectedDate(_Strict):
+    role: Literal["effective", "approved", "review"]
+    value: date
+
+
 class VersionSpec(_Strict):
     file: str
     version_label: str | None = None
     effective_from: date | None = None
     outline: list[str] | None = None
     references: list[ExpectedReference] | None = None
+    terms: list[ExpectedTerm] | None = None
+    dates: list[ExpectedDate] | None = None
 
 
 class DocumentSpec(_Strict):

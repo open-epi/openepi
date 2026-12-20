@@ -4,7 +4,7 @@ Synthetic test document. The Town of Fernhollow and its policies are fictional.
 
 ## 1. Purpose
 
-This Code sets the standards of behaviour expected of all employees of the Town of Fernhollow.
+This Code sets the standards of behaviour expected of all employees of the Town of Fernhollow (the "Town"). It was approved by council on 15 March 2023.
 
 ## 2. Conflicts of interest
 
@@ -23,3 +23,8 @@ Town equipment and systems are used in line with the IT Acceptable Use Policy.
 ## 4. Complaints
 
 Complaints about an employee's conduct are handled under the Workplace Investigations Procedure.
+
+## 5. Definitions
+
+- **Employee** means any person employed by the Town, including students and volunteers.
+- Supplier: a business that sells, or offers to sell, goods or services to the Town.

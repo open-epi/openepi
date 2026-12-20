@@ -14,7 +14,8 @@ text.
 
 - `syn-muni/documents/`: the documents.
 - `syn-muni/corpus.yaml`: sources, access groups, versions, and hand-written labels (each
-  version's expected outline and every cross-reference with its expected status).
+  version's expected outline, every cross-reference with its expected status, and its
+  defined terms and dated statements).
 - `syn-muni/cases.yaml`: labelled cases (search, quotes, reference quality, referenced-by).
 
 The suite runs without any model and leaves nothing behind: everything happens in one

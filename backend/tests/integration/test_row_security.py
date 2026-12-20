@@ -27,6 +27,8 @@ TABLES = (
     "evidence",
     "text_reference",
     "reference_extraction",
+    "defined_term",
+    "dated_statement",
 )
 
 
