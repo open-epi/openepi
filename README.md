@@ -83,6 +83,20 @@ the versions in effect on that date, `include_superseded=true` searches all of t
 curl -s "localhost:8080/v1/search?q=retention%20schedule" -H "$AUTH"
 ```
 
+Semantic search is optional. Point OpenEPI at any OpenAI-compatible embeddings API and
+search becomes hybrid (keyword and meaning, fused by rank); `mode=keyword|semantic|hybrid`
+chooses explicitly. The default model is Qwen3-Embedding-0.6B (Apache-2.0), run locally:
+
+```sh
+docker compose --profile models up -d
+docker compose exec models ollama pull qwen3-embedding:0.6b
+# in .env: OPENEPI_EMBEDDINGS_URL=http://models:11434/v1, then
+docker compose up -d && docker compose run --rm api openepi embed backfill
+```
+
+Document text is sent to whichever embeddings endpoint is configured. Keep it local unless
+your organization has approved an external provider for that content.
+
 Access to sources, documents, versions, provisions and evidence is enforced twice: by the
 application's queries and by Postgres row-level security. The API runs as a database role
 (`openepi_app`) that owns nothing and cannot bypass the policies, so a query that forgot its

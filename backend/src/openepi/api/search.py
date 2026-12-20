@@ -4,15 +4,19 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
 from openepi.api.deps import CurrentPrincipal, DbConn
 from openepi.infra import search as engine
+from openepi.infra.embeddings import EmbeddingError, to_pgvector
+
+log = logging.getLogger("openepi.api.search")
 
 router = APIRouter(prefix="/v1", tags=["search"])
 
@@ -36,12 +40,14 @@ class Hit(BaseModel):
     document_title: str
     external_ref: str | None
     source_id: UUID
-    rank: float
-    snippet: str = Field(description="Matching words are wrapped in [[ ]]")
+    rank: float = Field(description="Reciprocal-rank-fusion score; only the order is meaningful")
+    matched_by: Literal["keyword", "semantic", "both"]
+    snippet: str = Field(description="Matching words are wrapped in [[ ]] for keyword matches")
 
 
 @router.get("/search", response_model=list[Hit])
 def search(
+    request: Request,
     conn: DbConn,
     principal: CurrentPrincipal,
     q: Annotated[
@@ -58,10 +64,31 @@ def search(
     document_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=engine.MAX_LIMIT)] = 20,
     offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
+    mode: Annotated[
+        Literal["auto", "keyword", "semantic", "hybrid"],
+        Query(description="auto: hybrid when embeddings are configured, otherwise keyword"),
+    ] = "auto",
 ) -> list[dict[str, Any]]:
-    """Keyword search over the provisions the caller may see. By default only current versions."""
+    """Search the provisions the caller may see. By default only current versions."""
+    settings = request.app.state.settings
+    client = settings.embedding_client()
+    if mode == "auto":
+        mode = "hybrid" if client else "keyword"
+    if mode in ("semantic", "hybrid") and client is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "semantic search is not configured")
+    vector = None
+    if mode in ("semantic", "hybrid"):
+        try:
+            vector = to_pgvector(client.embed_query(q))
+        except EmbeddingError as exc:
+            if mode == "semantic":
+                raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+            log.warning("embedding server unavailable; hybrid search fell back to keyword: %s", exc)
     return engine.search(
         conn,
         principal,
         engine.SearchQuery(q, as_of, include_superseded, source_id, document_id, limit, offset),
+        query_vector=vector,
+        model=settings.embeddings_model if vector else None,
+        keyword=mode != "semantic",
     )

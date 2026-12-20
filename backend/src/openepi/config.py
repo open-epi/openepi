@@ -13,6 +13,7 @@ from pydantic import Field, PostgresDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 if TYPE_CHECKING:
+    from openepi.infra.embeddings import EmbeddingClient
     from openepi.infra.fetch import FetchPolicy
 
 
@@ -48,6 +49,38 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    embeddings_url: str | None = Field(
+        default=None,
+        description="Base URL of an OpenAI-compatible embeddings API, e.g. http://ollama:11434/v1. "
+        "Unset: semantic search is off. Document text is sent to this endpoint.",
+    )
+    embeddings_model: str = "qwen3-embedding:0.6b"
+    embeddings_api_key: SecretStr | None = None
+    embeddings_dimensions: Literal[1024] = 1024  # fixed by the database schema (migration 0005)
+    embeddings_query_instruction: str = (
+        "Instruct: Given a question about an organization's policies, retrieve the policy passages "
+        "that answer it\nQuery: "
+    )
+    embeddings_batch_size: int = Field(default=32, ge=1, le=512)
+    embeddings_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+
+    def embedding_client(self) -> EmbeddingClient | None:
+        if not self.embeddings_url:
+            return None
+        from openepi.infra.embeddings import EmbeddingClient, EmbeddingConfig
+
+        return EmbeddingClient(
+            EmbeddingConfig(
+                base_url=self.embeddings_url,
+                model=self.embeddings_model,
+                dimensions=self.embeddings_dimensions,
+                api_key=self.embeddings_api_key.get_secret_value() if self.embeddings_api_key else None,
+                query_instruction=self.embeddings_query_instruction,
+                batch_size=self.embeddings_batch_size,
+                timeout_seconds=self.embeddings_timeout_seconds,
+            )
+        )
 
     def fetch_policy(self) -> FetchPolicy:
         from openepi.infra.fetch import FetchPolicy

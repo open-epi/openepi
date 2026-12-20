@@ -16,6 +16,9 @@ x-backend: &backend
     OPENEPI_MAX_UPLOAD_MB: ${OPENEPI_MAX_UPLOAD_MB:-25}
     OPENEPI_FETCH_ALLOW_NETWORKS: ${OPENEPI_FETCH_ALLOW_NETWORKS:-[]}
     OPENEPI_FETCH_ALLOW_PORTS: ${OPENEPI_FETCH_ALLOW_PORTS:-[80,443]}
+    OPENEPI_EMBEDDINGS_URL: ${OPENEPI_EMBEDDINGS_URL:-}
+    OPENEPI_EMBEDDINGS_MODEL: ${OPENEPI_EMBEDDINGS_MODEL:-qwen3-embedding:0.6b}
+    OPENEPI_EMBEDDINGS_API_KEY: ${OPENEPI_EMBEDDINGS_API_KEY:-}
   read_only: true  # the root filesystem; uploaded files go to the files volume
   tmpfs: [/tmp]
   volumes: [files:/var/lib/openepi/files]
@@ -64,6 +67,9 @@ services:
       OPENEPI_MAX_UPLOAD_MB: ${OPENEPI_MAX_UPLOAD_MB:-25}
       OPENEPI_FETCH_ALLOW_NETWORKS: ${OPENEPI_FETCH_ALLOW_NETWORKS:-[]}
       OPENEPI_FETCH_ALLOW_PORTS: ${OPENEPI_FETCH_ALLOW_PORTS:-[80,443]}
+      OPENEPI_EMBEDDINGS_URL: ${OPENEPI_EMBEDDINGS_URL:-}
+      OPENEPI_EMBEDDINGS_MODEL: ${OPENEPI_EMBEDDINGS_MODEL:-qwen3-embedding:0.6b}
+      OPENEPI_EMBEDDINGS_API_KEY: ${OPENEPI_EMBEDDINGS_API_KEY:-}
       OPENEPI_WORKER_ID: worker-1
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -79,8 +85,21 @@ services:
     restart: unless-stopped
     networks: [internal]
 
+  # Optional local model server for semantic search. Start with:
+  #   docker compose --profile models up -d
+  #   docker compose exec models ollama pull qwen3-embedding:0.6b
+  # and set OPENEPI_EMBEDDINGS_URL=http://models:11434/v1 in .env. Pin the image tag in production.
+  models:
+    image: ollama/ollama:latest
+    profiles: [models]
+    volumes: [model-data:/root/.ollama]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    networks: [internal]
+
 volumes:
   db-data:
+  model-data:
   files:  # original uploaded bytes, named by SHA-256; back it up with the database
 
 networks:

@@ -8,6 +8,7 @@
     openepi principal add --org SLUG --handle H [--service] --role R ... [--group G ...]
     openepi token create --org SLUG --handle H --name NAME
     openepi token revoke --org SLUG --handle H
+    openepi embed backfill
     openepi dataset fetch MANIFEST.yaml --org SLUG --as HANDLE [--accept-changed] [--pin OUT.yaml]
 
 Commands that print a token print only the token, on stdout, so it can be captured by a
@@ -75,7 +76,34 @@ def _parser() -> argparse.ArgumentParser:
     d_fetch.add_argument(
         "--pin", type=Path, help="write the manifest with fetched sha256 values to this file"
     )
+
+    embed = sub.add_parser("embed", help="semantic search embeddings").add_subparsers(
+        dest="action", required=True
+    )
+    embed.add_parser("backfill", help="queue embedding of every parsed version that lacks embeddings")
     return parser
+
+
+def _embed_backfill(settings: Settings) -> int:
+    from openepi.infra import jobs
+    from openepi.infra.admin import AdminError
+    from openepi.infra.db import connect
+
+    if not settings.embeddings_url:
+        raise AdminError("set OPENEPI_EMBEDDINGS_URL first")
+    with connect(settings.dsn()) as conn, conn.transaction():
+        versions = conn.execute(
+            """SELECT v.id, v.org_id FROM document_version v
+               WHERE v.parse_status = 'parsed' AND EXISTS (
+                   SELECT 1 FROM provision_search ps WHERE ps.version_id = v.id AND NOT EXISTS (
+                       SELECT 1 FROM provision_embedding e
+                       WHERE e.provision_id = ps.provision_id AND e.model = %s))""",
+            (settings.embeddings_model,),
+        ).fetchall()
+        for v in versions:
+            jobs.enqueue(conn, v["org_id"], "document.embed", {"version_id": str(v["id"])}, created_by="cli")
+    print(f"queued {len(versions)} version(s) for embedding with {settings.embeddings_model}")
+    return 0
 
 
 def _dataset_fetch(args: argparse.Namespace, settings: Settings) -> int:
@@ -174,6 +202,8 @@ def main(argv: list[str] | None = None) -> None:
         from openepi.infra.admin import AdminError
 
         try:
+            if args.command == "embed":
+                sys.exit(_embed_backfill(settings))
             if args.command == "dataset":
                 sys.exit(_dataset_fetch(args, settings))
             _admin_command(args, settings.dsn())

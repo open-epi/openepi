@@ -67,7 +67,9 @@ layer for access-group filtering (07 §5).
 
 Embeddings come from any OpenAI-compatible endpoint (local by default). Embedding *model
 weights* have their own licences; pick one under Apache-2.0/MIT by evaluation, and record it
-in the dependency inventory.
+in the dependency inventory. Default chosen (D-22): **Qwen3-Embedding-0.6B** (Apache-2.0,
+1024 dimensions). The weights are never bundled; operators pull them into their own model
+server.
 
 Keyword: Postgres FTS is adequate. **ParadeDB `pg_search` (BM25) is AGPL** — fine for
 the AGPL core today but would block relicensing; avoid in core.
