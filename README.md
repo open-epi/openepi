@@ -76,6 +76,14 @@ curl -s localhost:8080/v1/jobs/<job id> -H "$AUTH"          # status and result
 curl -s -X POST localhost:8080/v1/documents/<document id>/refetch -H "$AUTH"
 ```
 
+Set when a version takes effect (a version without an end date ends when the next one
+starts), or withdraw it:
+
+```sh
+curl -s -X PATCH localhost:8080/v1/document-versions/<version id> -H "$AUTH" \
+     -H 'content-type: application/json' -d '{"effective_from": "2024-04-01", "version_label": "2024"}'
+```
+
 Search the provisions you may see (current versions by default; `as_of=YYYY-MM-DD` searches
 the versions in effect on that date, `include_superseded=true` searches all of them):
 

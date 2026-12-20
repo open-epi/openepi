@@ -368,6 +368,74 @@ def get_version(conn: Conn, p: Principal, version_id: UUID) -> dict[str, Any] | 
     ).fetchone()
 
 
+LIFECYCLE_FIELDS = ("version_label", "effective_from", "effective_to", "status")
+
+
+def update_lifecycle(
+    conn: Conn, p: Principal, version_id: UUID, changes: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Change a version's label, effective dates or status; None if the caller cannot see it.
+
+    Making a version `current` supersedes the document's other current version, as a new
+    upload does. Every change is audited with its before and after values. Text, hashes and
+    provenance fields cannot change (the database refuses it).
+    """
+    from psycopg import sql
+
+    unknown = set(changes) - set(LIFECYCLE_FIELDS)
+    if unknown:
+        raise ValueError(f"not a lifecycle field: {', '.join(sorted(unknown))}")
+    if get_version(conn, p, version_id) is None:
+        return None
+    with conn.transaction():
+        before = conn.execute(
+            """SELECT document_id, org_id, version_label, effective_from, effective_to, status
+               FROM document_version WHERE id = %s FOR UPDATE""",
+            (version_id,),
+        ).fetchone()
+        assert before is not None
+        start = changes.get("effective_from", before["effective_from"])
+        end = changes.get("effective_to", before["effective_to"])
+        if start is not None and end is not None and end < start:
+            raise ValueError("effective_to must not be before effective_from")
+        changed = {k: v for k, v in changes.items() if before[k] != v}
+        if not changed:
+            return get_version(conn, p, version_id)
+        actor = _actor(p)
+        if changed.get("status") == "current":
+            others = conn.execute(
+                """UPDATE document_version SET status = 'superseded'
+                   WHERE document_id = %s AND status = 'current' AND id <> %s RETURNING id""",
+                (before["document_id"], version_id),
+            ).fetchall()
+            for other in others:
+                audit.record(
+                    conn, p.org_id, actor,
+                    AuditEvent("document_version.superseded", "document_version", str(other["id"]),
+                               data={"superseded_by": str(version_id)}),
+                )  # fmt: skip
+        assignments = sql.SQL(", ").join(
+            sql.SQL("{} = {}").format(sql.Identifier(k), sql.Placeholder(k)) for k in changed
+        )
+        conn.execute(
+            sql.SQL("UPDATE document_version SET {} WHERE id = {}").format(
+                assignments, sql.Placeholder("id")
+            ),
+            {**changed, "id": version_id},
+        )
+        audit.record(
+            conn, p.org_id, actor,
+            AuditEvent("document_version.lifecycle_changed", "document_version", str(version_id),
+                       data={"before": {k: _jsonable(before[k]) for k in changed},
+                             "after": {k: _jsonable(v) for k, v in changed.items()}}),
+        )  # fmt: skip
+    return get_version(conn, p, version_id)
+
+
+def _jsonable(value: Any) -> Any:
+    return value.isoformat() if isinstance(value, date) else value
+
+
 def list_provisions(conn: Conn, p: Principal, version_id: UUID) -> list[dict[str, Any]] | None:
     if get_version(conn, p, version_id) is None:
         return None

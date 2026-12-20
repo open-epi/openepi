@@ -20,7 +20,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from openepi.api.deps import Blobs, CurrentPrincipal, DbConn, require_role
 from openepi.infra import documents as store
@@ -268,6 +268,31 @@ def list_versions(document_id: UUID, conn: DbConn, principal: CurrentPrincipal) 
 @router.get("/document-versions/{version_id}", response_model=Version)
 def get_version(version_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> dict[str, Any]:
     return _found(store.get_version(conn, principal, version_id))
+
+
+class LifecycleIn(BaseModel):
+    """Only the fields sent are changed; send null to clear a label or date."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version_label: str | None = Field(default=None, max_length=200)
+    effective_from: date | None = None
+    effective_to: date | None = None
+    status: Literal["current", "superseded", "withdrawn", "draft"] | None = Field(
+        default=None, description="current supersedes the document's other current version"
+    )
+
+
+@router.patch("/document-versions/{version_id}", response_model=Version)
+def update_version(version_id: UUID, body: LifecycleIn, conn: DbConn, principal: Curator) -> dict[str, Any]:
+    """Set a version's label, effective dates or status (policy owners and administrators)."""
+    changes = body.model_dump(exclude_unset=True)
+    if "status" in changes and changes["status"] is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "status cannot be null")
+    try:
+        return _found(store.update_lifecycle(conn, principal, version_id, changes))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 
 
 @router.get("/document-versions/{version_id}/provisions", response_model=list[Provision])

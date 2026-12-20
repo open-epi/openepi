@@ -95,6 +95,9 @@ All notable changes to this project are documented here. The format follows
   round-trip, retrieval recall, version correctness, access leaks, cross-reference
   precision and status accuracy, and quality-list precision and recall against the planning
   bars, and writes JSON and Markdown reports. CI runs it on every pull request.
+- `PATCH /v1/document-versions/{id}` (policy owners and administrators): set a version's
+  label, effective dates or status. Making a version current supersedes the document's other
+  current version; every change is audited with before and after values (backlog E1.5).
 
 ### Fixed
 
