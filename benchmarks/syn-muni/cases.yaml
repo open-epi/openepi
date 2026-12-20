@@ -1,0 +1,74 @@
+# Labelled cases over SYN-MUNI for the fast suite (ingestion, retrieval and deterministic
+# checks; no model). Written by hand; see planning/08 §2. A case is retired only with a
+# recorded reason.
+#
+# kinds
+#   search      keyword search as `caller`; every `expect` item must be in the top `k` (default 5)
+#               and no `must_not` item may appear at all. `expect: []` means no hits at all.
+#   quote       the quote occurs exactly once in the version's canonical text
+#   quality     the reference quality list for `caller` equals `expect` exactly
+#   referenced_by  the documents that cite `document`, as seen by `caller`
+#
+# Items name a document by key, optionally a provision label and a version (1-based seq).
+suite: core
+version: 1
+cases:
+  - {id: S01, kind: search, caller: staff, q: gifts from suppliers, expect: [{doc: conduct, label: "2.2"}], tags: [retrieval]}
+  - {id: S02, kind: search, caller: staff, q: disclose private interest, expect: [{doc: conduct, label: "2.1"}], tags: [retrieval]}
+  - {id: S03, kind: search, caller: staff, q: daily meal allowance, expect: [{doc: travel, label: "3.1", version: 2}],
+     must_not: [{doc: travel, version: 1}], tags: [retrieval, superseded]}
+  - {id: S04, kind: search, caller: staff, q: daily meal allowance, as_of: 2022-06-01,
+     expect: [{doc: travel, label: "3.1", version: 1}], must_not: [{doc: travel, version: 2}], tags: [retrieval, superseded]}
+  - {id: S23, kind: search, caller: staff, q: daily meal allowance, as_of: 2025-01-01,
+     expect: [{doc: travel, label: "3.1", version: 2}], must_not: [{doc: travel, version: 1}], tags: [retrieval, superseded]}
+  - {id: S05, kind: search, caller: staff, q: personal vehicle kilometre, expect: [{doc: travel, label: "3.2", version: 2}],
+     must_not: [{doc: travel, version: 1}], tags: [retrieval, superseded]}
+  - {id: S06, kind: search, caller: staff, q: hotel, as_of: 2022-06-01, expect: [], tags: [no_answer, superseded]}
+  - {id: S07, kind: search, caller: staff, q: three written quotes, expect: [{doc: procurement, label: "2.2"}], tags: [retrieval]}
+  - {id: S08, kind: search, caller: staff, q: public tender, expect: [{doc: procurement, label: "2.3"}], tags: [retrieval]}
+  - {id: S09, kind: search, caller: staff, q: corporate card, expect: [{doc: procurement, label: "2.1"}], tags: [retrieval]}
+  - {id: S10, kind: search, caller: staff, q: bid documents, expect: [{doc: procurement, label: Appendix B}], tags: [retrieval]}
+  - {id: S11, kind: search, caller: staff, q: financial records fiscal year, expect: [{doc: records, label: "3.1"}], tags: [retrieval]}
+  - {id: S12, kind: search, caller: staff, q: council minutes, expect: [{doc: records, label: "3.3"}], tags: [retrieval]}
+  - {id: S13, kind: search, caller: staff, q: privacy breach, expect: [{doc: privacy, label: "4"}], tags: [retrieval]}
+  - {id: S14, kind: search, caller: staff, q: person consents, expect: [{doc: privacy, label: "3"}], tags: [retrieval]}
+  - {id: S15, kind: search, caller: staff, q: share passwords, expect: [{doc: it, label: "1"}], tags: [retrieval]}
+  - {id: S16, kind: search, caller: staff, q: lost devices, expect: [{doc: it, label: "4"}], tags: [retrieval]}
+  - {id: S17, kind: search, caller: staff, q: work remotely three days, expect: [{doc: remote, label: "2"}], tags: [retrieval]}
+  - {id: S18, kind: search, caller: staff, q: telework agreement, expect: [{doc: telework}], tags: [retrieval]}
+  - {id: S19, kind: search, caller: staff, q: independent investigator, expect: [], must_not: [{doc: investigations}],
+     tags: [unauthorized, no_answer]}
+  - {id: S20, kind: search, caller: hr, q: independent investigator, expect: [{doc: investigations, label: "3"}],
+     tags: [retrieval]}
+  - {id: S21, kind: search, caller: staff, q: complaints, expect: [{doc: conduct, label: "4"}], must_not: [{doc: investigations}],
+     tags: [unauthorized]}
+  - {id: S22, kind: search, caller: staff, q: personnel files, expect: [{doc: records, label: "3.2"}],
+     must_not: [{doc: investigations}], tags: [unauthorized]}
+
+  - {id: Q01, kind: quote, doc: conduct, quote: "must not accept gifts worth more than 50 dollars", tags: [quote]}
+  - {id: Q02, kind: quote, doc: travel, version: 1, quote: "The daily meal allowance is 45 dollars.", tags: [quote, superseded]}
+  - {id: Q03, kind: quote, doc: travel, version: 2, quote: "The daily meal allowance is 60 dollars.", tags: [quote]}
+  - {id: Q04, kind: quote, doc: it, quote: "Lost devices must be reported to the IT service desk the same day.", tags: [quote]}
+  - {id: Q05, kind: quote, doc: telework, quote: "under a written telework agreement signed by their manager", tags: [quote]}
+
+  - id: R01
+    kind: quality
+    caller: staff
+    tags: [cross_reference, unauthorized]
+    expect:
+      - {doc: conduct, mention: Workplace Investigations Procedure, status: unresolved_document}
+      - {doc: procurement, mention: Purchasing Card Procedure, status: unresolved_document}
+      - {doc: procurement, mention: section 7, status: unresolved_section}
+      - {doc: records, mention: Access to Information Bylaw, status: unresolved_document}
+      - {doc: it, mention: Telework Policy, status: superseded_target}
+  - id: R02
+    kind: quality
+    caller: hr
+    tags: [cross_reference]
+    expect:
+      - {doc: procurement, mention: Purchasing Card Procedure, status: unresolved_document}
+      - {doc: procurement, mention: section 7, status: unresolved_section}
+      - {doc: records, mention: Access to Information Bylaw, status: unresolved_document}
+      - {doc: it, mention: Telework Policy, status: superseded_target}
+  - {id: R03, kind: referenced_by, caller: staff, document: records, expect: [travel, procurement, privacy],
+     tags: [cross_reference]}

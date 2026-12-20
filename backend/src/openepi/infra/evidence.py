@@ -198,7 +198,8 @@ def verify(
     row = conn.execute(
         f"""SELECT e.id, e.char_start, e.char_end, e.quote, e.quote_sha256, e.version_sha256,
                    e.canonical_sha256 AS e_canonical, v.sha256, v.canonical_sha256, v.status,
-                   v.effective_from, v.effective_to,
+                   v.effective_from,
+                   openepi_effective_until(v.document_id, v.seq, v.effective_to) AS effective_until,
                    substr(v.canonical_text, e.char_start + 1, e.char_end - e.char_start) AS at_span,
                    v.canonical_text
             FROM evidence e JOIN document_version v ON v.id = e.version_id
@@ -233,7 +234,7 @@ def verify(
         if not source_ok:
             details.append("the stored source file no longer matches its SHA-256")
 
-    effect = in_effect(VersionDates(row["status"], row["effective_from"], row["effective_to"]), as_of)
+    effect = in_effect(VersionDates(row["status"], row["effective_from"], row["effective_until"]), as_of)
     if effect is False:
         details.append(
             f"the version ({row['status']}) was not in effect {'on ' + str(as_of) if as_of else 'now'}"

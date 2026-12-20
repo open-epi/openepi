@@ -38,7 +38,7 @@ _NOT_TYPE = r"(?!" + _TYPE + r")"
 _CAP = _NOT_TYPE + r"[A-ZÀ-ÖØ-Þ][\w'’\-]*"  # a capitalised word that is not an instrument word
 _SP = r"[ \t]+"
 # Words that may join capitalised words inside a title.
-_PREFIX_JOIN = r"(?:and|of|for|&)"
+_PREFIX_JOIN = r"(?:and|of|for|to|&)"
 _SUFFIX_JOIN = r"(?:and|of|for|the|on|to|in|with|&)"
 _PREFIX = rf"{_CAP}(?:{_SP}(?:{_PREFIX_JOIN}{_SP})?{_CAP})*"
 _SUFFIX = (

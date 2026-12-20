@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 OpenEPI contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""python -m openepi.evaluation [--suite DIR] [--out DIR]
+
+Runs a benchmark suite against the database in OPENEPI_DATABASE_URL (migrated). The run
+happens in a transaction that is rolled back, so it leaves nothing behind. Exits 1 when a
+bar is not met.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from openepi.config import get_settings
+from openepi.evaluation import report as fmt
+from openepi.evaluation.runner import run
+from openepi.evaluation.suite import load
+from openepi.infra.db import connect
+
+DEFAULT_SUITE = Path(__file__).resolve().parents[4] / "benchmarks" / "syn-muni"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m openepi.evaluation", description=__doc__)
+    parser.add_argument(
+        "--suite", type=Path, default=DEFAULT_SUITE, help="suite directory (corpus.yaml, cases.yaml)"
+    )
+    parser.add_argument("--out", type=Path, help="write report.json and report.md to this directory")
+    args = parser.parse_args(argv)
+    settings = get_settings()
+    suite = load(args.suite)
+    with connect(settings.dsn()) as conn:
+        report = run(conn, suite, app_role=settings.db_app_role or None)
+    markdown = fmt.to_markdown(report)
+    if args.out:
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "report.json").write_text(fmt.to_json(report), encoding="utf-8")
+        (args.out / "report.md").write_text(markdown, encoding="utf-8")
+    print(markdown)
+    return 0 if report.passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

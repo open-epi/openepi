@@ -89,4 +89,4 @@ forbidden_modules = ["openepi.infra", "openepi.api", "openepi.worker", "fastapi"
 [[tool.importlinter.contracts]]
 name = "Layers: interfaces above infrastructure above core"
 type = "layers"
-layers = ["openepi.cli", "openepi.api | openepi.worker", "openepi.infra", "openepi.core"]
+layers = ["openepi.cli | openepi.evaluation", "openepi.api | openepi.worker", "openepi.infra", "openepi.core"]

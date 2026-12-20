@@ -172,6 +172,13 @@ identities such as AI agents, with roles and access groups), `openepi token crea
 The API documentation is served at <http://localhost:8080/v1/docs>. Uploaded files are kept
 in the `files` volume, named by their SHA-256; back it up together with the database.
 
+### Benchmarks
+
+[`benchmarks/`](benchmarks/README.md) holds labelled suites. The first, SYN-MUNI, runs
+without a model and checks ingestion, retrieval, versions, access control and
+cross-references against the bars in the evaluation strategy; CI runs it on every pull
+request.
+
 ### Develop and test without Docker
 
 ```sh

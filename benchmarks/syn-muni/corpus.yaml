@@ -1,0 +1,118 @@
+# SYN-MUNI: short synthetic policies of a fictional municipality, written for OpenEPI's
+# evaluation (planning/08 §2). Original text, CC-BY-4.0. Labels below were written by hand
+# from the documents, not from OpenEPI's output.
+#
+# For each version:
+#   outline     the provision headings expected, in order (preamble excluded)
+#   references  every explicit cross-reference a reader with full access should get, with
+#               its status. `status_staff` is the status for a reader without the
+#               hr-confidential group, where it differs.
+id: syn-muni
+version: 1
+callers:
+  staff: [staff]
+  hr: [staff, hr-confidential]
+  admin: admin
+sources:
+  - name: Town policies
+    groups: [staff]
+  - name: HR confidential
+    groups: [hr-confidential]
+documents:
+  - key: conduct
+    title: Code of Conduct
+    source: Town policies
+    versions:
+      - file: code-of-conduct.md
+        outline: ["Code of Conduct", "1. Purpose", "2. Conflicts of interest", "2.1 Disclosure", "2.2 Gifts",
+                  "3. Use of town resources", "4. Complaints"]
+        references:
+          - {mention: Procurement Policy, status: resolved}
+          - {mention: IT Acceptable Use Policy, status: resolved}
+          - {mention: Workplace Investigations Procedure, status: resolved, status_staff: unresolved_document}
+
+  - key: travel
+    title: Travel and Expense Policy
+    source: Town policies
+    versions:
+      - file: travel-expense-2021.md
+        version_label: "2021"
+        effective_from: 2021-01-01
+        references:
+          - {mention: section 3, status: resolved}
+      - file: travel-expense-2024.md
+        version_label: "2024"
+        effective_from: 2024-04-01
+        outline: ["Travel and Expense Policy", "1. Scope", "2. Approval", "2.1 Pre-approval", "3. Allowances",
+                  "3.1 Meals", "3.2 Mileage", "3.3 Accommodation", "4. Claims"]
+        references:
+          - {mention: section 3, status: resolved}
+          - {mention: Records Management Policy, status: resolved}
+
+  - key: procurement
+    title: Procurement Policy
+    source: Town policies
+    versions:
+      - file: procurement.md
+        outline: ["Procurement Policy", "1. Purpose", "2. Thresholds", "2.1 Low-value purchases",
+                  "2.2 Competitive quotes", "2.3 Public tenders", "3. Conflicts of interest", "4. Records",
+                  "5. Exceptions", "Appendix B: Retention of procurement files"]
+        references:
+          - {mention: Purchasing Card Procedure, status: unresolved_document}  # seeded: not in the corpus
+          - {mention: section 2.1 of the Code of Conduct, status: resolved}
+          - {mention: Appendix B, status: resolved}
+          - {mention: Records Management Policy, status: resolved}
+          - {mention: section 7, status: unresolved_section}  # seeded: no section 7
+
+  - key: records
+    title: Records Management Policy
+    source: Town policies
+    versions:
+      - file: records-management.md
+        references:
+          - {mention: Privacy Policy, status: resolved}
+          - {mention: Access to Information Bylaw, status: unresolved_document}  # seeded: external
+
+  - key: privacy
+    title: Privacy Policy
+    source: Town policies
+    versions:
+      - file: privacy.md
+        references:
+          - {mention: section 3.2 of the Records Management Policy, status: resolved}
+
+  - key: it
+    title: IT Acceptable Use Policy
+    source: Town policies
+    versions:
+      - file: it-acceptable-use.html
+        outline: ["IT Acceptable Use Policy", "1. Accounts", "2. Acceptable use", "3. Working away from the office",
+                  "4. Security incidents"]
+        references:
+          - {mention: Code of Conduct, status: resolved}
+          - {mention: Telework Policy, status: superseded_target}  # seeded: replaced by the guideline
+
+  - key: remote
+    title: Remote Work Guideline
+    source: Town policies
+    versions:
+      - file: remote-work-guideline.md
+        references:
+          - {mention: Telework Policy, kind: supersedes, status: resolved}
+          - {mention: section 1 of the IT Acceptable Use Policy, status: resolved}
+
+  - key: telework
+    title: Telework Policy
+    source: Town policies
+    versions:
+      - file: telework-policy.txt
+        outline: []  # plain text has no headings
+        references: []
+
+  - key: investigations
+    title: Workplace Investigations Procedure
+    source: HR confidential
+    versions:
+      - file: workplace-investigations.md
+        references:
+          - {mention: section 4 of the Code of Conduct, status: resolved}

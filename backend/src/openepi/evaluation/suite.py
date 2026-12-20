@@ -1,0 +1,163 @@
+# SPDX-FileCopyrightText: 2026 OpenEPI contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Benchmark suite files: a corpus manifest with labels, and labelled cases. YAML, loaded
+safely and validated by these models before anything runs."""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+Status = Literal[
+    "resolved", "unresolved_document", "ambiguous", "unresolved_section", "target_not_in_effect",
+    "superseded_target",
+]  # fmt: skip
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class ExpectedReference(_Strict):
+    mention: str
+    kind: Literal["references", "supersedes"] = "references"
+    status: Status
+    status_staff: Status | None = None
+
+
+class VersionSpec(_Strict):
+    file: str
+    version_label: str | None = None
+    effective_from: date | None = None
+    outline: list[str] | None = None
+    references: list[ExpectedReference] | None = None
+
+
+class DocumentSpec(_Strict):
+    key: str
+    title: str
+    source: str
+    versions: list[VersionSpec] = Field(min_length=1)
+
+
+class SourceSpec(_Strict):
+    name: str
+    groups: list[str]
+
+
+class Corpus(_Strict):
+    id: str
+    version: int
+    callers: dict[str, list[str] | Literal["admin"]]
+    sources: list[SourceSpec]
+    documents: list[DocumentSpec]
+
+
+class Item(_Strict):
+    doc: str
+    label: str | None = None
+    version: int | None = None
+
+
+class ProblemItem(_Strict):
+    doc: str
+    mention: str
+    status: Status
+
+
+class _Case(_Strict):
+    id: str
+    tags: list[str] = []
+
+
+class SearchCase(_Case):
+    kind: Literal["search"]
+    caller: str
+    q: str
+    as_of: date | None = None
+    k: int = Field(default=5, ge=1, le=50)
+    expect: list[Item]
+    must_not: list[Item] = []
+
+
+class QuoteCase(_Case):
+    kind: Literal["quote"]
+    doc: str
+    version: int | None = None
+    quote: str
+
+
+class QualityCase(_Case):
+    kind: Literal["quality"]
+    caller: str
+    expect: list[ProblemItem]
+
+
+class ReferencedByCase(_Case):
+    kind: Literal["referenced_by"]
+    caller: str
+    document: str
+    expect: list[str]
+
+
+Case = Annotated[SearchCase | QuoteCase | QualityCase | ReferencedByCase, Field(discriminator="kind")]
+
+
+class Cases(_Strict):
+    suite: str
+    version: int
+    cases: list[Case]
+
+
+class Suite(BaseModel):
+    directory: Path
+    corpus: Corpus
+    cases: Cases
+
+    def document_bytes(self, file: str) -> bytes:
+        path = (self.directory / "documents" / file).resolve()
+        if not path.is_relative_to((self.directory / "documents").resolve()):
+            raise ValueError(f"document path escapes the suite: {file}")
+        return path.read_bytes()
+
+    def hashes(self) -> dict[str, str]:
+        return {
+            v.file: hashlib.sha256(self.document_bytes(v.file)).hexdigest()
+            for d in self.corpus.documents
+            for v in d.versions
+        }
+
+
+def load(directory: Path) -> Suite:
+    corpus = Corpus.model_validate(yaml.safe_load((directory / "corpus.yaml").read_text(encoding="utf-8")))
+    cases = Cases.model_validate(yaml.safe_load((directory / "cases.yaml").read_text(encoding="utf-8")))
+    keys = {d.key for d in corpus.documents}
+    sources = {s.name for s in corpus.sources}
+    for d in corpus.documents:
+        if d.source not in sources:
+            raise ValueError(f"document {d.key}: unknown source {d.source!r}")
+    ids = [c.id for c in cases.cases]
+    if len(ids) != len(set(ids)):
+        raise ValueError("case ids must be unique")
+    for c in cases.cases:
+        named = []
+        if isinstance(c, SearchCase):
+            named = [i.doc for i in [*c.expect, *c.must_not]]
+        elif isinstance(c, QuoteCase):
+            named = [c.doc]
+        elif isinstance(c, QualityCase):
+            named = [i.doc for i in c.expect]
+        else:
+            named = [c.document, *c.expect]
+        unknown = set(named) - keys
+        if unknown:
+            raise ValueError(f"case {c.id}: unknown documents {sorted(unknown)}")
+        caller = getattr(c, "caller", None)
+        if caller is not None and caller not in corpus.callers:
+            raise ValueError(f"case {c.id}: unknown caller {caller!r}")
+    return Suite(directory=directory, corpus=corpus, cases=cases)

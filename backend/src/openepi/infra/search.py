@@ -4,7 +4,9 @@
 
 By default only versions in effect now (status `current`) are searched. With `as_of`, the
 versions in effect on that date are searched instead; versions with no effective dates count
-only if they are current. With `include_superseded`, every parsed version is searched.
+only if they are current. A version with no recorded end date ends the day before the next
+version of its document takes effect. With `include_superseded`, every parsed version is
+searched.
 Visibility is enforced twice: by the query's own filter and by row-level security.
 """
 
@@ -40,7 +42,8 @@ _IN_EFFECT = """(
       WHEN v.status IN ('withdrawn', 'draft') THEN false
       WHEN v.effective_from IS NULL AND v.effective_to IS NULL THEN v.status = 'current'
       ELSE (v.effective_from IS NULL OR v.effective_from <= %(as_of)s::date)
-           AND (v.effective_to IS NULL OR v.effective_to >= %(as_of)s::date)
+           AND coalesce(openepi_effective_until(v.document_id, v.seq, v.effective_to) >= %(as_of)s::date,
+                        true)
     END)"""
 
 
@@ -122,7 +125,7 @@ def search(
                    CASE WHEN f.by_kw THEN
                        ts_headline(ps.ts_config, ps.body, websearch_to_tsquery(ps.ts_config, q.text),
                                    'StartSel=[[, StopSel=]], MaxFragments=2, MaxWords=30, MinWords=8')
-                   ELSE left(regexp_replace(ps.body, '\s+', ' ', 'g'), 240) END AS snippet
+                   ELSE left(regexp_replace(ps.body, '\\s+', ' ', 'g'), 240) END AS snippet
             FROM fused f
             CROSS JOIN q
             JOIN provision_search ps ON ps.provision_id = f.provision_id
