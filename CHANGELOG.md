@@ -43,3 +43,16 @@ All notable changes to this project are documented here. The format follows
     job to the principal that queued it and to administrators.
   - Dataset manifests in YAML (safe loader, strict schema) and `openepi dataset fetch`,
     with SHA-256 pinning, change detection, `--accept-changed` and `--pin`.
+- Evidence and verification (M1, part 4):
+  - Evidence records: a version, an exact character span, the quote found there, the
+    innermost provision, and the hashes of the source file, the canonical text and the
+    normalized quote. The database checks on insert that the quote is the text at the span
+    and that the hashes are the version's, and refuses updates and deletes.
+  - `POST /v1/evidence` cites by span or by quote (typography-insensitive, must be unique
+    in the searched range, optionally within one provision); the same span always returns
+    the same record. `GET /v1/evidence/{id}` adds surrounding context.
+    `GET /v1/document-versions/{id}/evidence` lists a version's evidence.
+  - `GET /v1/evidence/{id}/verify[?as_of=]`: quote integrity, text and source-file
+    integrity, and whether the version was in effect. Results: `verified`,
+    `quote_mismatch`, `text_altered`, `source_altered`, `source_missing`, `not_in_effect`,
+    `effective_unknown`.

@@ -182,8 +182,7 @@ re-run against the same inputs with the same or a different model.
 
 ## 8. Versioning strategy
 
-- `document_version` is **immutable** (DB trigger, as in the platform's approved-criteria
-  guard). New bytes → new version; same bytes → no-op.
+- `document_version` is **immutable** (DB trigger). New bytes → new version; same bytes → no-op.
 - A version has `status`: `current | superseded | withdrawn | draft` and
   `effective_from` / `effective_to` (nullable, from the document or set by a human).
 - Provisions and statements belong to one version. On a new version, extraction re-runs;
