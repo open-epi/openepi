@@ -18,7 +18,7 @@ Purchases from 5,000 to 75,000 dollars require at least three written quotes.
 
 ### 2.3 Public tenders
 
-Purchases over 75,000 dollars require a public tender.
+Purchases over 75,000 dollars require a public tender. These thresholds were set in the budget of 2022-01-15. Bids marked "confidential" are not shared.
 
 ## 3. Conflicts of interest
 

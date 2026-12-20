@@ -4,7 +4,7 @@ Synthetic test document. The Town of Fernhollow and its policies are fictional.
 
 ## 1. Purpose
 
-This Policy protects personal information held by the Town of Fernhollow.
+This Policy protects personal information held by the Town of Fernhollow. In this Policy, "personal information" means information about an identifiable individual.
 
 ## 2. Collection
 

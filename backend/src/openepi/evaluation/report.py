@@ -27,7 +27,7 @@ def to_markdown(report: Report) -> str:
     lines = [
         f"# Benchmark report: {report.corpus} / {report.suite}",
         "",
-        f"Harness {report.harness}, extractor {report.extractor}, run {report.started_at}. "
+        f"Harness {report.harness}, extractors {report.extractor}, run {report.started_at}. "
         f"Result: **{'all bars met' if report.passed else 'bars not met'}**.",
         "",
         "| Metric | Value | Count | Bar | Met |",

@@ -51,7 +51,7 @@ def save_mentions(
     specs: Sequence[ProvisionSpec],
     ids: dict[int, UUID],
 ) -> int:
-    """Extract and store the mentions of one parsed version (replacing any earlier extraction)."""
+    """Extract and store the cross-references of one parsed version, replacing earlier ones."""
     spans = [(s.char_start, s.char_end) for s in specs]
     rows = []
     for m in extract(text):
@@ -70,44 +70,7 @@ def save_mentions(
                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             rows,
         )
-    conn.execute(
-        """INSERT INTO reference_extraction (version_id, org_id, extractor, mentions) VALUES (%s, %s, %s, %s)
-           ON CONFLICT (version_id) DO UPDATE
-           SET extractor = EXCLUDED.extractor, mentions = EXCLUDED.mentions, created_at = now()""",
-        (version_id, org_id, EXTRACTOR, len(rows)),
-    )
     return len(rows)
-
-
-def extract_version(conn: Conn, version_id: UUID) -> int:
-    """(Re-)extract the mentions of an already parsed version, e.g. after an extractor change."""
-    version = conn.execute(
-        "SELECT org_id, canonical_text FROM document_version WHERE id = %s AND parse_status = 'parsed'",
-        (version_id,),
-    ).fetchone()
-    if version is None:
-        return 0
-    provisions = conn.execute(
-        "SELECT id, ordinal, char_start, char_end FROM provision WHERE version_id = %s ORDER BY ordinal",
-        (version_id,),
-    ).fetchall()
-    specs = [
-        ProvisionSpec(r["ordinal"], "0", "", None, 0, r["char_start"], r["char_end"], None, None)
-        for r in provisions
-    ]
-    ids = {r["ordinal"]: r["id"] for r in provisions}
-    return save_mentions(conn, version["org_id"], version_id, version["canonical_text"], specs, ids)
-
-
-def versions_needing_extraction(conn: Conn) -> list[UUID]:
-    rows = conn.execute(
-        """SELECT v.id FROM document_version v
-           LEFT JOIN reference_extraction x ON x.version_id = v.id
-           WHERE v.parse_status = 'parsed' AND (x.version_id IS NULL OR x.extractor <> %s)
-           ORDER BY v.created_at""",
-        (EXTRACTOR,),
-    ).fetchall()
-    return [r["id"] for r in rows]
 
 
 @dataclass(frozen=True)

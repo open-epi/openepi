@@ -4,7 +4,7 @@ Synthetic test document. The Town of Fernhollow and its policies are fictional.
 
 ## 1. Purpose
 
-This Guideline replaces the Telework Policy.
+This Guideline replaces the Telework Policy. It comes into force on 2024-09-01.
 
 ## 2. Eligibility
 

@@ -516,9 +516,9 @@ def save_parsed(conn: Conn, version_id: UUID, org_id: UUID, parsed: ParsedDocume
                VALUES (%s, %s, %s, %s)""",
             (ids[spec.ordinal], version_id, config["cfg"], parsed.text[spec.char_start : own_end]),
         )
-    from openepi.infra.references import save_mentions  # here: references imports this module
+    from openepi.infra.extraction import save_all  # here: extraction imports this module
 
-    mentions = save_mentions(conn, org_id, version_id, parsed.text, specs, ids)
+    extracted = save_all(conn, org_id, version_id, parsed.text, specs, ids)
     audit.record(
         conn,
         org_id,
@@ -532,7 +532,7 @@ def save_parsed(conn: Conn, version_id: UUID, org_id: UUID, parsed: ParsedDocume
                 "parser": parsed.parser,
                 "provisions": len(specs),
                 "chars": len(parsed.text),
-                "references": mentions,
+                **extracted,
             },
         ),
     )

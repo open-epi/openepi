@@ -139,8 +139,24 @@ curl -s "localhost:8080/v1/quality/references" -H "$AUTH"   # broken and superse
 
 A reference to a document outside the reader's access groups looks exactly like a
 reference to a document that does not exist. After upgrading, run
-`docker compose run --rm api openepi references backfill` once to scan documents that were
+`docker compose run --rm api openepi extract backfill` once to scan documents that were
 parsed before this feature existed.
+
+### Defined terms and dates
+
+The same pass records the terms a version defines ("Record" means ..., (the "Town"), and
+entries in a section headed Definitions) and its dated statements: effective dates, approval
+dates and review dates written as 2024-04-01, April 1, 2024 or 1 April 2024. A date with no
+such cue nearby is not recorded. Each entry carries its provision and character offsets, so
+it can be quoted as evidence:
+
+```sh
+curl -s "localhost:8080/v1/document-versions/$VERSION/defined-terms" -H "$AUTH"
+curl -s "localhost:8080/v1/document-versions/$VERSION/dates" -H "$AUTH"
+```
+
+A recorded date is what the text says. It does not change the version's effective dates,
+which are set at upload or with `PATCH /v1/document-versions/{id}`.
 
 Access to sources, documents, versions, provisions and evidence is enforced twice: by the
 application's queries and by Postgres row-level security. The API runs as a database role

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from openepi.api.deps import CurrentPrincipal, DbConn
 from openepi.infra import documents as docs
+from openepi.infra import extraction
 from openepi.infra import references as refs
 
 router = APIRouter(prefix="/v1", tags=["references"])
@@ -139,3 +140,50 @@ def reference_problems(
         offset=offset,
     )
     return [_shape(r) for r in refs.list_references(conn, principal, query)]
+
+
+class DefinedTerm(BaseModel):
+    id: UUID
+    term: str
+    definition: str = Field(description="The defining sentence; for an alias, the words it stands for")
+    rule: Literal["quoted_means", "definitions_list", "alias"]
+    provision_id: UUID
+    provision_path: str
+    provision_heading: str
+    char_start: int
+    char_end: int
+    origin: Literal["deterministic"] = "deterministic"
+    extractor: str
+
+
+class DatedStatement(BaseModel):
+    id: UUID
+    role: Literal["effective", "approved", "review"]
+    value: date
+    sentence: str
+    provision_id: UUID
+    provision_path: str
+    provision_heading: str
+    char_start: int
+    char_end: int
+    origin: Literal["deterministic"] = "deterministic"
+    extractor: str
+
+
+@router.get(
+    "/document-versions/{version_id}/defined-terms", response_model=list[DefinedTerm], tags=["extraction"]
+)
+def defined_terms(version_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> list[dict[str, Any]]:
+    """Terms the version defines, with the defining sentence and its location."""
+    if docs.get_version(conn, principal, version_id) is None:
+        raise _not_found("version")
+    return extraction.list_defined_terms(conn, principal, version_id)
+
+
+@router.get("/document-versions/{version_id}/dates", response_model=list[DatedStatement], tags=["extraction"])
+def dated_statements(version_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> list[dict[str, Any]]:
+    """Dates the text gives as effective, approved or review dates. Informational: the version's
+    own effective dates are set by people (PATCH /v1/document-versions/{id})."""
+    if docs.get_version(conn, principal, version_id) is None:
+        raise _not_found("version")
+    return extraction.list_dated_statements(conn, principal, version_id)

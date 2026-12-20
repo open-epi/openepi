@@ -10,7 +10,7 @@
     openepi token revoke --org SLUG --handle H
     openepi embed backfill
     openepi llm show | check
-    openepi references backfill
+    openepi extract backfill
     openepi dataset fetch MANIFEST.yaml --org SLUG --as HANDLE [--accept-changed] [--pin OUT.yaml]
 
 Commands that print a token print only the token, on stdout, so it can be captured by a
@@ -97,14 +97,18 @@ def _parser() -> argparse.ArgumentParser:
 
 def _references_backfill(settings: Settings) -> int:
     from openepi.infra.db import connect
-    from openepi.infra.references import extract_version, versions_needing_extraction
+    from openepi.infra.extraction import extract_version, versions_needing_extraction
 
-    total = 0
+    totals: dict[str, int] = {"references": 0, "defined_terms": 0, "dated_statements": 0}
     with connect(settings.dsn()) as conn, conn.transaction():
         versions = versions_needing_extraction(conn)
         for version_id in versions:
-            total += extract_version(conn, version_id)
-    print(f"scanned {len(versions)} version(s); {total} cross-reference(s) found")
+            for key, n in extract_version(conn, version_id).items():
+                totals[key] += n
+    print(
+        f"scanned {len(versions)} version(s); {totals['references']} cross-reference(s), "
+        f"{totals['defined_terms']} defined term(s), {totals['dated_statements']} dated statement(s) found"
+    )
     return 0
 
 
@@ -258,7 +262,7 @@ def main(argv: list[str] | None = None) -> None:
         from openepi.infra.admin import AdminError
 
         try:
-            if args.command == "references":
+            if args.command in ("extract", "references"):
                 sys.exit(_references_backfill(settings))
             if args.command == "llm":
                 sys.exit(_llm_command(args, settings))

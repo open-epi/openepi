@@ -4,7 +4,7 @@ Synthetic test document. The Town of Fernhollow and its policies are fictional.
 
 ## 1. Scope
 
-This Policy applies to employees travelling on town business.
+This Policy applies to employees travelling on town business. It takes effect on January 1, 2021.
 
 ## 2. Approval
 

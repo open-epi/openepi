@@ -20,7 +20,6 @@ from psycopg import sql
 
 from openepi import __version__
 from openepi.core.evidence import QuoteNotFoundError, locate_quote
-from openepi.core.references import EXTRACTOR
 from openepi.evaluation.suite import (
     Item,
     QualityCase,
@@ -29,7 +28,7 @@ from openepi.evaluation.suite import (
     SearchCase,
     Suite,
 )
-from openepi.infra import auth
+from openepi.infra import auth, extraction
 from openepi.infra import documents as docs
 from openepi.infra import references as refs
 from openepi.infra import search as engine
@@ -53,6 +52,9 @@ BARS: dict[str, tuple[str, float]] = {
     "reference_status_accuracy": ("min", 0.95),
     "quality_precision": ("min", 0.95),
     "quality_recall": ("min", 0.90),
+    "term_precision": ("min", 0.95),
+    "date_precision": ("min", 0.95),
+    "effective_date_accuracy": ("min", 0.95),
 }
 
 
@@ -133,10 +135,17 @@ class _World:
                 data = self.suite.document_bytes(v.file)
                 checked = check_upload(data, v.file, len(data) + 1)
                 result = docs.ingest(
-                    self.conn, self.admin, self.blobs, sources[d.source], data, checked,
-                    title=d.title, external_ref=d.key, version_label=v.version_label,
+                    self.conn,
+                    self.admin,
+                    self.blobs,
+                    sources[d.source],
+                    data,
+                    checked,
+                    title=d.title,
+                    external_ref=d.key,
+                    version_label=v.version_label,
                     effective_from=v.effective_from,
-                )  # fmt: skip
+                )
                 self.doc_ids[d.key] = result.document_id
                 self.doc_keys[result.document_id] = d.key
                 self.version_ids[(d.key, seq)] = result.version_id
@@ -145,9 +154,15 @@ class _World:
             for v in d.versions:
                 data = self.suite.document_bytes(v.file)
                 again = docs.ingest(
-                    self.conn, self.admin, self.blobs, sources[d.source], data,
-                    check_upload(data, v.file, len(data) + 1), title=d.title, external_ref=d.key,
-                )  # fmt: skip
+                    self.conn,
+                    self.admin,
+                    self.blobs,
+                    sources[d.source],
+                    data,
+                    check_upload(data, v.file, len(data) + 1),
+                    title=d.title,
+                    external_ref=d.key,
+                )
                 repeats += 0 if again.created else 1
         total = sum(len(d.versions) for d in self.suite.corpus.documents)
         return repeats, total
@@ -219,6 +234,7 @@ def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Re
             _section_fidelity(world, add)
             as_caller = _AsCaller(conn, app_role)
             _reference_labels(world, as_caller, add, reference_errors)
+            _term_and_date_labels(world, as_caller, add, reference_errors)
             for case in suite.cases.cases:
                 if isinstance(case, SearchCase):
                     results.append(_search(world, as_caller, case, add))
@@ -238,10 +254,18 @@ def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Re
         met = value is not None and (value >= bar if direction == "min" else value <= bar)
         bars[name] = {"direction": direction, "bar": bar, "value": value, "met": met}
     return Report(
-        suite=suite.cases.suite, corpus=suite.corpus.id, harness=__version__, extractor=EXTRACTOR,
-        started_at=started, corpus_hashes=suite.hashes(), metrics=metrics, counts=counts, bars=bars,
-        cases=results, reference_errors=reference_errors,
-    )  # fmt: skip
+        suite=suite.cases.suite,
+        corpus=suite.corpus.id,
+        harness=__version__,
+        extractor=extraction.EXTRACTORS,
+        started_at=started,
+        corpus_hashes=suite.hashes(),
+        metrics=metrics,
+        counts=counts,
+        bars=bars,
+        cases=results,
+        reference_errors=reference_errors,
+    )
 
 
 def _section_fidelity(world: _World, add: Any) -> None:
@@ -293,9 +317,15 @@ def _reference_labels(world: _World, as_caller: _AsCaller, add: Any, errors: lis
                     add("reference_status_accuracy", int(ok), 1)
                     if not ok:
                         errors.append(
-                            {"doc": d.key, "version": seq, "mention": e.mention, "error": "wrong status",
-                             "expected": e.status, "got": row["status"]}
-                        )  # fmt: skip
+                            {
+                                "doc": d.key,
+                                "version": seq,
+                                "mention": e.mention,
+                                "error": "wrong status",
+                                "expected": e.status,
+                                "got": row["status"],
+                            }
+                        )
                 else:
                     errors.append({"doc": d.key, "version": seq, "mention": e.mention, "error": "missed"})
             for mention, kind in got_keys:
@@ -304,6 +334,47 @@ def _reference_labels(world: _World, as_caller: _AsCaller, add: Any, errors: lis
                 )
             add("reference_precision", matched, len(got))
             add("reference_recall", matched, len(expected))
+
+
+def _term_and_date_labels(
+    world: _World, as_caller: _AsCaller, add: Any, errors: list[dict[str, Any]]
+) -> None:
+    """Defined terms and dated statements against the labels; effective dates against the corpus."""
+    for d in world.suite.corpus.documents:
+        for seq, v in enumerate(d.versions, start=1):
+            version_id = world.version_ids[(d.key, seq)]
+            with as_caller(world.admin) as p:
+                terms = extraction.list_defined_terms(world.conn, p, version_id)
+                dates = extraction.list_dated_statements(world.conn, p, version_id)
+            if v.terms is not None:
+                got = {(t["term"], t["rule"]) for t in terms}
+                want = {(t.term, t.rule) for t in v.terms}
+                add("term_precision", len(got & want), len(got))
+                add("term_recall", len(got & want), len(want))
+                errors += [
+                    {"doc": d.key, "version": seq, "term": t, "rule": r, "error": "unexpected term"}
+                    for t, r in sorted(got - want)
+                ]
+                errors += [
+                    {"doc": d.key, "version": seq, "term": t, "rule": r, "error": "missed term"}
+                    for t, r in sorted(want - got)
+                ]
+            got_dates = {(x["role"], x["value"]) for x in dates}
+            if v.dates is not None:
+                want_dates = {(x.role, x.value) for x in v.dates}
+                add("date_precision", len(got_dates & want_dates), len(got_dates))
+                add("date_recall", len(got_dates & want_dates), len(want_dates))
+                errors += [
+                    {"doc": d.key, "version": seq, "date": str(val), "role": r, "error": "unexpected date"}
+                    for r, val in sorted(got_dates - want_dates)
+                ]
+                errors += [
+                    {"doc": d.key, "version": seq, "date": str(val), "role": r, "error": "missed date"}
+                    for r, val in sorted(want_dates - got_dates)
+                ]
+            if v.effective_from is not None:
+                stated = {val for role, val in got_dates if role == "effective"}
+                add("effective_date_accuracy", int(stated == {v.effective_from}), 1)
 
 
 def _search(world: _World, as_caller: _AsCaller, case: SearchCase, add: Any) -> CaseResult:
@@ -365,9 +436,12 @@ def _quality(world: _World, as_caller: _AsCaller, case: QualityCase, add: Any) -
     add("quality_precision", len(got & expected), len(got))
     add("quality_recall", len(got & expected), len(expected))
     return CaseResult(
-        case.id, case.kind, case.tags, got == expected,
+        case.id,
+        case.kind,
+        case.tags,
+        got == expected,
         {"unexpected": sorted(map(list, got - expected)), "missing": sorted(map(list, expected - got))},
-    )  # fmt: skip
+    )
 
 
 def _referenced_by(world: _World, as_caller: _AsCaller, case: ReferencedByCase, add: Any) -> CaseResult:
@@ -378,6 +452,9 @@ def _referenced_by(world: _World, as_caller: _AsCaller, case: ReferencedByCase, 
     got = {world.doc_keys.get(r["document_id"]) for r in rows}
     expected = set(case.expect)
     return CaseResult(
-        case.id, case.kind, case.tags, got == expected,
+        case.id,
+        case.kind,
+        case.tags,
+        got == expected,
         {"unexpected": sorted(str(g) for g in got - expected), "missing": sorted(expected - got)},
-    )  # fmt: skip
+    )
