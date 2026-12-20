@@ -1,0 +1,141 @@
+# SPDX-FileCopyrightText: 2026 OpenEPI contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Cross-references between instruments, and the reference quality list."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from openepi.api.deps import CurrentPrincipal, DbConn
+from openepi.infra import documents as docs
+from openepi.infra import references as refs
+
+router = APIRouter(prefix="/v1", tags=["references"])
+
+Status = Literal[
+    "resolved", "unresolved_document", "ambiguous", "unresolved_section", "target_not_in_effect",
+    "superseded_target",
+]  # fmt: skip
+AsOf = Annotated[
+    date | None,
+    Query(description="Resolve against the versions in effect on this date (default: current versions)"),
+]
+Limit = Annotated[int, Query(ge=1, le=refs.MAX_LIMIT)]
+Offset = Annotated[int, Query(ge=0, le=100_000)]
+
+
+class Target(BaseModel):
+    document_id: UUID
+    document_title: str
+    version_id: UUID | None
+    version_seq: int | None
+    version_status: str | None
+    provision_id: UUID | None
+    provision_path: str | None
+    provision_heading: str | None
+
+
+class SupersededBy(BaseModel):
+    document_id: UUID
+    document_title: str
+
+
+class Reference(BaseModel):
+    id: UUID
+    kind: Literal["references", "supersedes"] = Field(
+        description="supersedes: the citing document says it replaces the target"
+    )
+    status: Status
+    mention: str = Field(description="The words in the citing text")
+    target_title: str | None = Field(description="Instrument named in the text; null: the same document")
+    target_label: str | None = Field(description="Section, appendix or schedule named in the text")
+    document_id: UUID
+    document_title: str
+    version_id: UUID
+    provision_id: UUID
+    provision_path: str
+    provision_label: str | None
+    provision_heading: str
+    char_start: int
+    char_end: int
+    origin: Literal["deterministic"] = "deterministic"
+    extractor: str
+    target: Target | None = Field(description="null when no visible document matches, or several do")
+    superseded_by: SupersededBy | None
+
+
+def _shape(row: dict[str, Any]) -> dict[str, Any]:
+    target = None
+    if row["target_document_id"] is not None:
+        target = {
+            "document_id": row["target_document_id"],
+            "document_title": row["target_document_title"],
+            "version_id": row["target_version_id"],
+            "version_seq": row["target_version_seq"],
+            "version_status": row["target_version_status"],
+            "provision_id": row["target_provision_id"],
+            "provision_path": row["target_provision_path"],
+            "provision_heading": row["target_provision_heading"],
+        }
+    superseded = None
+    if row["superseded_by_document_id"] is not None:
+        superseded = {
+            "document_id": row["superseded_by_document_id"],
+            "document_title": row["superseded_by_document_title"],
+        }
+    return {**row, "target": target, "superseded_by": superseded}
+
+
+def _not_found(what: str) -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found")
+
+
+@router.get("/document-versions/{version_id}/references", response_model=list[Reference])
+def version_references(
+    version_id: UUID, conn: DbConn, principal: CurrentPrincipal, as_of: AsOf = None,
+    limit: Limit = 200, offset: Offset = 0,
+) -> list[dict[str, Any]]:  # fmt: skip
+    """Cross-references made by one version, resolved for the caller."""
+    if docs.get_version(conn, principal, version_id) is None:
+        raise _not_found("version")
+    query = refs.ReferenceQuery(as_of=as_of, version_id=version_id, limit=limit, offset=offset)
+    return [_shape(r) for r in refs.list_references(conn, principal, query)]
+
+
+@router.get("/documents/{document_id}/referenced-by", response_model=list[Reference])
+def referenced_by(
+    document_id: UUID, conn: DbConn, principal: CurrentPrincipal, as_of: AsOf = None,
+    limit: Limit = 200, offset: Offset = 0,
+) -> list[dict[str, Any]]:  # fmt: skip
+    """References to this document from the versions in effect of documents the caller may see."""
+    if docs.get_document(conn, principal, document_id) is None:
+        raise _not_found("document")
+    query = refs.ReferenceQuery(as_of=as_of, target_document_id=document_id, limit=limit, offset=offset)
+    return [_shape(r) for r in refs.list_references(conn, principal, query)]
+
+
+@router.get("/quality/references", response_model=list[Reference])
+def reference_problems(
+    conn: DbConn, principal: CurrentPrincipal, as_of: AsOf = None,
+    source_id: UUID | None = None, document_id: UUID | None = None,
+    limit: Limit = 200, offset: Offset = 0,
+) -> list[dict[str, Any]]:  # fmt: skip
+    """Broken, ambiguous and superseded references in the versions in effect.
+
+    A reference to a document outside the caller's access groups is reported as
+    `unresolved_document`, exactly as if the document did not exist.
+    """
+    query = refs.ReferenceQuery(
+        as_of=as_of,
+        source_id=source_id,
+        document_id=document_id,
+        problems_only=True,
+        limit=limit,
+        offset=offset,
+    )
+    return [_shape(r) for r in refs.list_references(conn, principal, query)]

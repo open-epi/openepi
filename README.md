@@ -115,6 +115,25 @@ organization has approved for that content. Embeddings are configured separately
 Anthropic offers no embedding model, so use the local default, or a hosted model at 1024
 dimensions with `OPENEPI_EMBEDDINGS_SEND_DIMENSIONS=true`.
 
+### Cross-references
+
+When a version is parsed, OpenEPI records the explicit references in its text, using
+documented rules and no model: "see section 4.2", "Appendix A of the Procurement Policy",
+"the Policy on Service and Digital", and supersession notices such as "This Policy replaces
+the Travel Policy". References are resolved each time they are read, against the documents
+the reader may see and the versions in effect (or `as_of` a date):
+
+```sh
+curl -s "localhost:8080/v1/document-versions/$VERSION/references" -H "$AUTH"
+curl -s "localhost:8080/v1/documents/$DOCUMENT/referenced-by" -H "$AUTH"
+curl -s "localhost:8080/v1/quality/references" -H "$AUTH"   # broken and superseded references
+```
+
+A reference to a document outside the reader's access groups looks exactly like a
+reference to a document that does not exist. After upgrading, run
+`docker compose run --rm api openepi references backfill` once to scan documents that were
+parsed before this feature existed.
+
 Access to sources, documents, versions, provisions and evidence is enforced twice: by the
 application's queries and by Postgres row-level security. The API runs as a database role
 (`openepi_app`) that owns nothing and cannot bypass the policies, so a query that forgot its

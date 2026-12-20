@@ -10,6 +10,7 @@
     openepi token revoke --org SLUG --handle H
     openepi embed backfill
     openepi llm show | check
+    openepi references backfill
     openepi dataset fetch MANIFEST.yaml --org SLUG --as HANDLE [--accept-changed] [--pin OUT.yaml]
 
 Commands that print a token print only the token, on stdout, so it can be captured by a
@@ -86,7 +87,25 @@ def _parser() -> argparse.ArgumentParser:
     llm = sub.add_parser("llm", help="text generation model").add_subparsers(dest="action", required=True)
     llm.add_parser("show", help="print the configured provider and model (no request is sent)")
     llm.add_parser("check", help="send one fixed test prompt to the configured model and report the result")
+
+    xref = sub.add_parser("references", help="cross-references").add_subparsers(dest="action", required=True)
+    xref.add_parser(
+        "backfill", help="find cross-references in parsed versions scanned by an older extractor or none"
+    )
     return parser
+
+
+def _references_backfill(settings: Settings) -> int:
+    from openepi.infra.db import connect
+    from openepi.infra.references import extract_version, versions_needing_extraction
+
+    total = 0
+    with connect(settings.dsn()) as conn, conn.transaction():
+        versions = versions_needing_extraction(conn)
+        for version_id in versions:
+            total += extract_version(conn, version_id)
+    print(f"scanned {len(versions)} version(s); {total} cross-reference(s) found")
+    return 0
 
 
 def _llm_command(args: argparse.Namespace, settings: Settings) -> int:
@@ -239,6 +258,8 @@ def main(argv: list[str] | None = None) -> None:
         from openepi.infra.admin import AdminError
 
         try:
+            if args.command == "references":
+                sys.exit(_references_backfill(settings))
             if args.command == "llm":
                 sys.exit(_llm_command(args, settings))
             if args.command == "embed":

@@ -366,6 +366,13 @@ CREATE TABLE review (            -- append-only (trigger refuses UPDATE/DELETE)
 );
 ```
 
+Implementation note (M1, 2026-12-20): deterministic `references` and `supersedes` links are
+stored as located mentions (`text_reference`: citing provision, character span, the title
+and label as written) and resolved to documents, versions and provisions when read. This
+keeps them correct when the target is ingested or superseded later, and resolves them only
+against documents the reader may see. The `relationship` table above is still planned, for
+AI-inferred and human-authored links that carry review state.
+
 Row-level security policies on `document`, `document_version`, `provision`, `statement`,
 `evidence`, `chunk` restrict rows to sources whose access groups intersect the session's
 groups (`SET LOCAL openepi.groups = '…'` per request).

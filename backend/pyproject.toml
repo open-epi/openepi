@@ -64,6 +64,9 @@ ignore = ["S101"]
 "src/openepi/infra/documents.py" = ["S608"]
 "src/openepi/infra/evidence.py" = ["S608"]
 "src/openepi/infra/search.py" = ["S608"]
+"src/openepi/infra/references.py" = ["S608"]
+# Typographic apostrophes and dashes are matched on purpose.
+"src/openepi/core/references.py" = ["RUF001"]
 "tests/**" = ["S105", "S106", "S608"]
 
 [tool.mypy]
