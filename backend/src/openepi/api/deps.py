@@ -12,7 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from openepi.infra.auth import Principal, authenticate
 from openepi.infra.blobs import BlobStore
-from openepi.infra.db import Conn
+from openepi.infra.db import Conn, set_access_context
 
 _bearer = HTTPBearer(auto_error=False, description="API token (oepi_...)")
 
@@ -36,6 +36,7 @@ def get_principal(
             "missing or invalid API token",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    set_access_context(conn, principal.org_id, principal.is_admin, principal.access_groups)
     return principal
 
 

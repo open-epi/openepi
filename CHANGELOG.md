@@ -56,3 +56,12 @@ All notable changes to this project are documented here. The format follows
     integrity, and whether the version was in effect. Results: `verified`,
     `quote_mismatch`, `text_altered`, `source_altered`, `source_missing`, `not_in_effect`,
     `effective_unknown`.
+- Search and row-level security (M1, part 5a):
+  - `GET /v1/search`: Postgres full-text keyword search over each provision's own text
+    (heading and body up to its first subsection), with stemming, phrase, OR and exclusion
+    syntax, highlighted snippets, and filters by source and document. Only current versions
+    by default; `as_of` and `include_superseded` widen it.
+  - Row-level security on sources, documents, versions, provisions, the search index and
+    evidence. The API switches to the `openepi_app` role, which owns nothing and cannot
+    bypass the policies, and sets the caller's organization, admin flag and access groups
+    per transaction. Without that context the role sees nothing.

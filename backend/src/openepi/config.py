@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     )
     db_pool_min: int = Field(default=1, ge=1)
     db_pool_max: int = Field(default=10, ge=1)
+    db_app_role: str | None = Field(
+        default="openepi_app",
+        description="Role the API switches to, so row-level security applies. Empty if the API already "
+        "logs in as a role without ownership or BYPASSRLS.",
+    )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     worker_id: str = "worker-1"
     worker_poll_seconds: float = Field(default=5.0, gt=0)
