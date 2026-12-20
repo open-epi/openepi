@@ -434,6 +434,20 @@ def save_parsed(conn: Conn, version_id: UUID, org_id: UUID, parsed: ParsedDocume
         ).fetchone()
         assert row is not None
         ids[spec.ordinal] = row["id"]
+    config = conn.execute(
+        """SELECT CASE WHEN d.language LIKE 'en%%' THEN 'english' WHEN d.language LIKE 'fr%%' THEN 'french'
+                       ELSE 'simple' END AS cfg
+           FROM document_version v JOIN document d ON d.id = v.document_id WHERE v.id = %s""",
+        (version_id,),
+    ).fetchone()
+    assert config is not None
+    for spec in specs:
+        own_end = min((specs[c].char_start for c in spec.children), default=spec.char_end)
+        conn.execute(
+            """INSERT INTO provision_search (provision_id, version_id, ts_config, body)
+               VALUES (%s, %s, %s, %s)""",
+            (ids[spec.ordinal], version_id, config["cfg"], parsed.text[spec.char_start : own_end]),
+        )
     audit.record(
         conn,
         org_id,

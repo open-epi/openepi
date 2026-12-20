@@ -76,6 +76,19 @@ curl -s localhost:8080/v1/jobs/<job id> -H "$AUTH"          # status and result
 curl -s -X POST localhost:8080/v1/documents/<document id>/refetch -H "$AUTH"
 ```
 
+Search the provisions you may see (current versions by default; `as_of=YYYY-MM-DD` searches
+the versions in effect on that date, `include_superseded=true` searches all of them):
+
+```sh
+curl -s "localhost:8080/v1/search?q=retention%20schedule" -H "$AUTH"
+```
+
+Access to sources, documents, versions, provisions and evidence is enforced twice: by the
+application's queries and by Postgres row-level security. The API runs as a database role
+(`openepi_app`) that owns nothing and cannot bypass the policies, so a query that forgot its
+filter still returns only what the caller may see. If your database login for the API is
+already such a role, set `OPENEPI_DB_APP_ROLE=` (empty) to skip the switch.
+
 Evidence pins exact words to an exact place in an exact version. Cite by quote (typography
 such as curly quotes, dashes and line breaks is ignored, but the words must occur exactly
 once) or by character span, then verify at any time:

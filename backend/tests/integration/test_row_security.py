@@ -1,0 +1,134 @@
+# SPDX-FileCopyrightText: 2026 OpenEPI contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Row-level security holds on its own: queries with no visibility filter at all, run as the
+application role, see only what the caller's access groups allow."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterator
+
+import psycopg
+import pytest
+
+from openepi.infra.db import Conn, connect, set_access_context
+from tests.fixtures.samples import MARKDOWN
+from tests.integration.conftest import World, make_source
+
+pytestmark = pytest.mark.db
+
+TABLES = ("source", "document", "document_version", "provision", "provision_search", "evidence")
+
+
+@pytest.fixture
+def seeded(world: World) -> dict[str, uuid.UUID]:
+    """One HR document with evidence, plus a finance document, all parsed."""
+    hr = make_source(world)
+    up = world.client.post(
+        f"/v1/sources/{hr}/documents", files={"file": ("a.md", MARKDOWN)}, headers=world.curator
+    ).json()
+    fin = make_source(world, "Finance", ("finance",))
+    world.client.post(
+        f"/v1/sources/{fin}/documents",
+        files={"file": ("f.md", b"# F\n\nFinance only.\n")},
+        headers=world.admin,
+    )
+    world.run_jobs()
+    world.client.post(
+        "/v1/evidence",
+        json={"version_id": up["version_id"], "quote": "Reviewed every year."},
+        headers=world.curator,
+    )
+    groups = {
+        r["slug"]: r["id"]
+        for r in world.conn.execute(
+            "SELECT slug, id FROM access_group WHERE org_id = %s", (world.org_id,)
+        ).fetchall()
+    }
+    return groups
+
+
+@pytest.fixture
+def app_conn(world: World) -> Iterator[Conn]:
+    with connect(world.settings.dsn()) as conn:
+        conn.execute("SET ROLE openepi_app")
+        conn.commit()  # a rolled-back SET ROLE would silently revert to the owner
+        yield conn
+
+
+def _counts(conn: Conn, org: uuid.UUID) -> dict[str, int]:
+    role = conn.execute("SELECT current_user AS u").fetchone()
+    assert role is not None and role["u"] == "openepi_app"
+    out = {}
+    for table in TABLES:
+        row = conn.execute(f"SELECT count(*) AS n FROM {table}").fetchone()
+        out[table] = row["n"] if row else -1
+    return out
+
+
+def test_without_context_nothing_is_visible(
+    world: World, seeded: dict[str, uuid.UUID], app_conn: Conn
+) -> None:
+    assert set(_counts(app_conn, world.org_id).values()) == {0}
+
+
+def test_group_members_see_only_their_sources(
+    world: World, seeded: dict[str, uuid.UUID], app_conn: Conn
+) -> None:
+    set_access_context(app_conn, world.org_id, False, [seeded["hr"]])
+    hr = _counts(app_conn, world.org_id)
+    assert hr["source"] == 1 and hr["document"] == 1 and hr["evidence"] == 1 and hr["provision"] == 6
+    titles = [r["title"] for r in app_conn.execute("SELECT title FROM document").fetchall()]
+    assert titles == ["a.md"]
+    app_conn.rollback()  # the context is per transaction
+
+    set_access_context(app_conn, world.org_id, False, [seeded["finance"]])
+    fin = _counts(app_conn, world.org_id)
+    assert fin["document"] == 1 and fin["evidence"] == 0
+    assert (
+        "Finance only."
+        in app_conn.execute("SELECT canonical_text FROM document_version").fetchone()["canonical_text"]
+    )  # type: ignore[index]
+    app_conn.rollback()
+
+    set_access_context(app_conn, world.org_id, True, [])
+    admin = _counts(app_conn, world.org_id)
+    assert admin["source"] == 2 and admin["document"] == 2
+    app_conn.rollback()
+    assert set(_counts(app_conn, world.org_id).values()) == {0}  # cleared after the transaction
+
+
+def test_another_organization_sees_nothing_even_as_admin(
+    world: World, seeded: dict[str, uuid.UUID], app_conn: Conn
+) -> None:
+    set_access_context(app_conn, uuid.uuid4(), True, list(seeded.values()))
+    assert set(_counts(app_conn, world.org_id).values()) == {0}
+
+
+def test_writes_are_limited_too(world: World, seeded: dict[str, uuid.UUID], app_conn: Conn) -> None:
+    set_access_context(app_conn, world.org_id, False, [seeded["hr"]])
+    changed = app_conn.execute("UPDATE document SET title = 'renamed' WHERE true").rowcount
+    assert changed == 1  # only the visible HR document
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        app_conn.execute(
+            "INSERT INTO source (org_id, name, kind, created_by) "
+            "SELECT %s, 'sneaky', 'upload', id FROM principal WHERE org_id = %s LIMIT 1",
+            (world.org_id, world.org_id),
+        )
+    app_conn.rollback()
+
+
+def test_app_role_cannot_bypass(world: World, app_conn: Conn) -> None:
+    row = app_conn.execute(
+        "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
+    ).fetchone()
+    assert row == {"rolsuper": False, "rolbypassrls": False}
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        app_conn.execute("SELECT * FROM schema_migration")
+    app_conn.rollback()
+
+
+def test_api_requests_run_as_the_app_role(world: World) -> None:
+    pool = world.client.app.state.pool  # type: ignore[attr-defined]
+    with pool.connection() as conn:
+        assert conn.execute("SELECT current_user AS u").fetchone()["u"] == "openepi_app"
