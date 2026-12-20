@@ -79,6 +79,60 @@ def _parse_document(conn: Conn, job: jobs.Job) -> dict[str, Any]:
     return {"parsed": True, "provisions": count, "chars": len(parsed.text)}
 
 
+FETCH_META = ("external_ref", "document_id", "title", "version_label", "effective_from", "instrument_type")
+
+
+@handler("document.fetch")
+def _fetch_document(conn: Conn, job: jobs.Job) -> dict[str, Any]:
+    """Fetch a URL on behalf of the principal that asked, then ingest it like an upload.
+
+    The principal's access is checked again now, not when the job was queued. Permanent
+    failures (blocked address, 404, unsupported file) end the job with the reason; temporary
+    ones (timeouts, 503) raise so the queue retries with backoff.
+    """
+    from datetime import date
+    from uuid import UUID
+
+    from openepi.infra import documents
+    from openepi.infra.auth import load_principal
+    from openepi.infra.fetch import FetchError
+    from openepi.infra.upload_safety import UnsafeUploadError
+
+    payload = job.payload
+    principal = load_principal(conn, UUID(str(payload["principal_id"])))
+    if principal is None or not principal.has_role("policy_owner"):
+        return {"fetched": False, "error": "the requesting principal is disabled or no longer a curator"}
+    meta: dict[str, Any] = {k: payload[k] for k in FETCH_META if payload.get(k) is not None}
+    if "document_id" in meta:
+        meta["document_id"] = UUID(meta["document_id"])
+    if "effective_from" in meta:
+        meta["effective_from"] = date.fromisoformat(meta["effective_from"])
+    try:
+        ingested, fetched = documents.ingest_url(
+            conn,
+            principal,
+            blob_store(),
+            UUID(str(payload["source_id"])),
+            str(payload["url"]),
+            get_settings().fetch_policy(),
+            **meta,
+        )
+    except FetchError as exc:
+        if exc.retryable and job.attempts < job.max_attempts:
+            raise
+        return {"fetched": False, "error": str(exc)}
+    except (UnsafeUploadError, documents.NotFoundError) as exc:
+        return {"fetched": False, "error": str(exc)}
+    return {
+        "fetched": True,
+        "final_url": fetched.final_url,
+        "document_id": str(ingested.document_id),
+        "version_id": str(ingested.version_id),
+        "seq": ingested.seq,
+        "created": ingested.created,
+    }
+
+
 class _Heartbeat(threading.Thread):
     def __init__(self, dsn: str, job: jobs.Job, worker_id: str, interval: float) -> None:
         super().__init__(daemon=True, name=f"heartbeat-{job.id}")

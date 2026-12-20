@@ -12,6 +12,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from openepi.infra.db import Conn
@@ -65,8 +66,19 @@ def authenticate(conn: Conn, token: str) -> Principal | None:
            RETURNING p.id, p.org_id, p.handle, p.kind, p.roles""",
         (_digest(token),),
     ).fetchone()
-    if row is None:
-        return None
+    return None if row is None else _principal(conn, row)
+
+
+def load_principal(conn: Conn, principal_id: UUID) -> Principal | None:
+    """An enabled principal by id, for work done later on its behalf (e.g. a queued fetch)."""
+    row = conn.execute(
+        "SELECT id, org_id, handle, kind, roles FROM principal WHERE id = %s AND NOT disabled",
+        (principal_id,),
+    ).fetchone()
+    return None if row is None else _principal(conn, row)
+
+
+def _principal(conn: Conn, row: dict[str, Any]) -> Principal:
     groups = conn.execute(
         "SELECT access_group_id FROM principal_access_group WHERE principal_id = %s", (row["id"],)
     ).fetchall()

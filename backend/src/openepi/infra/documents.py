@@ -10,6 +10,8 @@ the API a 404) for anything invisible, so existence is not revealed.
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -22,7 +24,8 @@ from openepi.infra.audit import Actor, AuditEvent
 from openepi.infra.auth import Principal
 from openepi.infra.blobs import BlobStore
 from openepi.infra.db import Conn
-from openepi.infra.upload_safety import CheckedUpload
+from openepi.infra.fetch import FetchPolicy, FetchResult, fetch
+from openepi.infra.upload_safety import CheckedUpload, check_upload
 
 PARSE_JOB = "document.parse"
 
@@ -259,6 +262,64 @@ def ingest(
             conn, p.org_id, PARSE_JOB, {"version_id": str(version["id"])}, created_by=f"{p.kind}:{p.handle}"
         )
     return IngestResult(doc["id"], version["id"], version["seq"], True, job_id)
+
+
+def ingest_url(
+    conn: Conn,
+    p: Principal,
+    blobs: BlobStore,
+    source_id: UUID,
+    url: str,
+    policy: FetchPolicy,
+    *,
+    fetcher: Callable[[str, FetchPolicy], FetchResult] | None = None,
+    expected_sha256: str | None = None,
+    **meta: Any,
+) -> tuple[IngestResult, FetchResult]:
+    """Fetch a URL and ingest the bytes like an upload.
+
+    Raises FetchError, UnsafeUploadError, NotFoundError, or HashMismatchError when
+    expected_sha256 is given and the fetched bytes differ (nothing is stored then).
+    """
+    if get_source(conn, p, source_id) is None:
+        raise NotFoundError("source not found")  # checked before any network access
+    result = (fetcher or fetch)(url, policy)
+    sha = hashlib.sha256(result.data).hexdigest()
+    if expected_sha256 is not None and sha != expected_sha256.lower():
+        raise HashMismatchError(expected_sha256.lower(), sha)
+    checked = check_upload(result.data, result.filename, policy.max_bytes)
+    ingested = ingest(conn, p, blobs, source_id, result.data, checked, source_url=url, **meta)
+    if ingested.created and result.final_url != url:
+        audit.record(
+            conn,
+            p.org_id,
+            _actor(p),
+            AuditEvent(
+                "document_version.redirected",
+                "document_version",
+                str(ingested.version_id),
+                data={"url": url, "final_url": result.final_url},
+            ),
+        )
+    return ingested, result
+
+
+class HashMismatchError(ValueError):
+    def __init__(self, expected: str, actual: str) -> None:
+        super().__init__(f"expected SHA-256 {expected}, got {actual}")
+        self.expected, self.actual = expected, actual
+
+
+def refetch_target(conn: Conn, p: Principal, document_id: UUID) -> tuple[UUID, str] | None:
+    """The source and URL of a document's latest fetched version, if it was fetched from a URL."""
+    row = conn.execute(
+        f"""SELECT d.source_id, v.source_url FROM document d JOIN source s ON s.id = d.source_id
+            JOIN document_version v ON v.document_id = d.id
+            WHERE {_VISIBLE} AND d.id = %(id)s AND v.source_url IS NOT NULL
+            ORDER BY v.seq DESC LIMIT 1""",
+        _scope(p, id=document_id),
+    ).fetchone()
+    return None if row is None else (row["source_id"], row["source_url"])
 
 
 # ------------------------------------------------------------------ reads

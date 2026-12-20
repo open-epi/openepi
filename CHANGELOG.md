@@ -33,3 +33,13 @@ All notable changes to this project are documented here. The format follows
   - A `document.parse` job that produces canonical text and a provision tree with character
     offsets, page numbers (PDF) and the document's own numbering. Documents that cannot be
     parsed, such as scanned PDFs without a text layer, are marked failed with a reason.
+- Fetching documents from URLs (M1, part 3):
+  - A fetcher built on the standard library that refuses non-public addresses (checked on
+    every redirect and pinned against DNS rebinding), credentials in URLs, ports other than
+    80 and 443, HTTPS-to-HTTP downgrades, compressed responses, oversized and slow
+    responses. Operators can allow specific networks and ports for intranet sites.
+  - `POST /v1/sources/{id}/documents/from-url` and `POST /v1/documents/{id}/refetch` queue a
+    `document.fetch` job; changed bytes become a new version. `GET /v1/jobs/{id}` shows a
+    job to the principal that queued it and to administrators.
+  - Dataset manifests in YAML (safe loader, strict schema) and `openepi dataset fetch`,
+    with SHA-256 pinning, change detection, `--accept-changed` and `--pin`.

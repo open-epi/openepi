@@ -5,77 +5,14 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from openepi.api.app import create_app
-from openepi.config import Settings
-from openepi.infra import auth
-from openepi.infra.blobs import BlobStore
-from openepi.infra.db import Conn
-from openepi.worker import main as worker
 from tests.fixtures.samples import MARKDOWN, docx_bytes, pdf_bytes, pdf_without_text
+from tests.integration.conftest import World, bearer, make_source
 
 pytestmark = pytest.mark.db
-
-
-@dataclass
-class World:
-    client: TestClient
-    conn: Conn
-    settings: Settings
-    org_id: uuid.UUID
-    admin: dict[str, str]
-    curator: dict[str, str]
-    reader: dict[str, str]  # member of "hr"
-    outsider: dict[str, str]  # member of "finance" only
-
-    def run_jobs(self) -> list[dict[str, Any]]:
-        while worker.run_one(self.conn, self.settings):
-            pass
-        return self.conn.execute(
-            "SELECT kind, status, result FROM job WHERE org_id = %s ORDER BY created_at", (self.org_id,)
-        ).fetchall()
-
-
-def _bearer(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
-
-
-@pytest.fixture
-def world(
-    conn: Conn, org_id: uuid.UUID, migrated: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[World]:
-    settings = Settings(  # type: ignore[call-arg]
-        database_url=migrated, storage_path=tmp_path / "files", max_upload_mb=1, worker_id="w-test"
-    )
-    monkeypatch.setattr(worker, "blob_store", lambda: BlobStore(settings.storage_path))
-    hr = auth.create_access_group(conn, org_id, "hr", "Human resources")
-    finance = auth.create_access_group(conn, org_id, "finance", "Finance")
-    tokens: dict[str, dict[str, str]] = {}
-    for handle, roles, group in (
-        ("admin", ("admin",), None),
-        ("curator", ("policy_owner",), hr),
-        ("reader", ("reader",), hr),
-        ("outsider", ("reader",), finance),
-    ):
-        pid = auth.create_principal(conn, org_id, handle, "user", roles)
-        if group:
-            auth.add_to_group(conn, pid, group)
-        tokens[handle] = _bearer(auth.create_token(conn, pid, "test"))
-    with TestClient(create_app(settings)) as client:
-        yield World(client, conn, settings, org_id, **tokens)
-
-
-def _source(w: World, name: str = "HR policies", groups: tuple[str, ...] = ("hr",)) -> str:
-    r = w.client.post("/v1/sources", json={"name": name, "access_groups": list(groups)}, headers=w.admin)
-    assert r.status_code == 201, r.text
-    return str(r.json()["id"])
 
 
 def _upload(
@@ -94,7 +31,7 @@ def _upload(
 
 def test_requests_without_a_valid_token_are_refused(world: World) -> None:
     assert world.client.get("/v1/sources").status_code == 401
-    bad = world.client.get("/v1/sources", headers=_bearer("oepi_" + "x" * 43))
+    bad = world.client.get("/v1/sources", headers=bearer("oepi_" + "x" * 43))
     assert bad.status_code == 401 and bad.headers["www-authenticate"] == "Bearer"
     assert world.client.get("/v1/me", headers=world.reader).json()["handle"] == "reader"
 
@@ -120,13 +57,13 @@ def test_only_tokens_hashes_are_stored(world: World) -> None:
 
 def test_roles(world: World) -> None:
     assert world.client.post("/v1/sources", json={"name": "x"}, headers=world.curator).status_code == 403
-    source = _source(world)
+    source = make_source(world)
     assert _upload(world, source, b"text", "a.txt", headers=world.reader).status_code == 403
     assert _upload(world, source, b"text", "a.txt", headers=world.admin).status_code == 201
 
 
 def test_source_validation(world: World) -> None:
-    _source(world, "Dup")
+    make_source(world, "Dup")
     r = world.client.post("/v1/sources", json={"name": "Dup"}, headers=world.admin)
     assert r.status_code == 409
     r = world.client.post("/v1/sources", json={"name": "X", "access_groups": ["nope"]}, headers=world.admin)
@@ -137,7 +74,7 @@ def test_source_validation(world: World) -> None:
 
 
 def test_upload_parse_and_read_provisions(world: World) -> None:
-    source = _source(world)
+    source = make_source(world)
     r = _upload(world, source, MARKDOWN, "records.md", external_ref="POL-7", version_label="v1")
     assert r.status_code == 201, r.text
     body = r.json()
@@ -168,7 +105,7 @@ def test_upload_parse_and_read_provisions(world: World) -> None:
     ("make", "name", "parser"), [(docx_bytes, "t.docx", "docx"), (pdf_bytes, "t.pdf", "pdf")]
 )
 def test_binary_formats_parse_end_to_end(world: World, make: Any, name: str, parser: str) -> None:
-    source = _source(world)
+    source = make_source(world)
     body = _upload(world, source, make(), name).json()
     world.run_jobs()
     version = world.client.get(f"/v1/document-versions/{body['version_id']}", headers=world.reader).json()
@@ -176,7 +113,7 @@ def test_binary_formats_parse_end_to_end(world: World, make: Any, name: str, par
 
 
 def test_same_bytes_do_not_create_a_new_version(world: World) -> None:
-    source = _source(world)
+    source = make_source(world)
     first = _upload(world, source, MARKDOWN, "a.md").json()
     again = _upload(world, source, MARKDOWN, "renamed.md")
     assert again.status_code == 200
@@ -185,7 +122,7 @@ def test_same_bytes_do_not_create_a_new_version(world: World) -> None:
 
 
 def test_new_bytes_for_the_same_document_supersede_the_old_version(world: World) -> None:
-    source = _source(world)
+    source = make_source(world)
     v1 = _upload(world, source, MARKDOWN, "a.md", external_ref="POL-7").json()
     v2 = _upload(world, source, MARKDOWN + b"\n## 4. New\n\nAdded.\n", "a.md", external_ref="POL-7").json()
     assert v2["document_id"] == v1["document_id"] and v2["seq"] == 2
@@ -206,14 +143,14 @@ def test_new_bytes_for_the_same_document_supersede_the_old_version(world: World)
 
 
 def test_unsafe_and_oversized_uploads_are_refused(world: World) -> None:
-    source = _source(world)
+    source = make_source(world)
     assert _upload(world, source, b"\x89PNG\r\n\x1a\n\x00", "x.png").status_code == 422
     assert _upload(world, source, b"a" * (1024 * 1024 + 1), "big.txt").status_code == 422
     assert list((world.settings.storage_path).glob("*/*")) == []  # refused bytes are never stored
 
 
 def test_unparseable_document_is_marked_failed_without_retrying(world: World) -> None:
-    source = _source(world)
+    source = make_source(world)
     body = _upload(world, source, pdf_without_text(), "scan.pdf").json()
     jobs = world.run_jobs()
     assert jobs[0]["status"] == "succeeded" and jobs[0]["result"]["parsed"] is False
@@ -225,7 +162,7 @@ def test_unparseable_document_is_marked_failed_without_retrying(world: World) ->
 
 
 def test_documents_are_invisible_outside_the_sources_access_groups(world: World) -> None:
-    source = _source(world)
+    source = make_source(world)
     body = _upload(world, source, MARKDOWN, "a.md").json()
     world.run_jobs()
     o = world.outsider
@@ -248,18 +185,18 @@ def test_documents_are_invisible_outside_the_sources_access_groups(world: World)
         == world.client.get(f"/v1/documents/{body['document_id']}", headers=o).json()
     )
     # A curator cannot upload into a source it cannot see.
-    finance_source = _source(world, "Finance", ("finance",))
+    finance_source = make_source(world, "Finance", ("finance",))
     assert _upload(world, finance_source, b"x", "x.txt").status_code == 404
 
 
 def test_source_without_groups_is_admin_only(world: World) -> None:
-    source = _source(world, "Restricted", ())
+    source = make_source(world, "Restricted", ())
     assert world.client.get(f"/v1/sources/{source}", headers=world.reader).status_code == 404
     assert world.client.get(f"/v1/sources/{source}", headers=world.admin).status_code == 200
 
 
 def test_text_range_limits(world: World) -> None:
-    source = _source(world)
+    source = make_source(world)
     body = _upload(world, source, MARKDOWN, "a.md").json()
     world.run_jobs()
     url = f"/v1/document-versions/{body['version_id']}/text"

@@ -66,6 +66,25 @@ curl -s -X POST localhost:8080/v1/sources/<source id>/documents -H "$AUTH" \
 curl -s localhost:8080/v1/document-versions/<version id>/provisions -H "$AUTH"
 ```
 
+Documents can also be fetched from the web. The server refuses addresses that are not
+public (internal networks, loopback, cloud metadata), and checks again after each redirect:
+
+```sh
+curl -s -X POST localhost:8080/v1/sources/<source id>/documents/from-url -H "$AUTH" \
+     -H 'content-type: application/json' -d '{"url": "https://example.org/policy.html"}'
+curl -s localhost:8080/v1/jobs/<job id> -H "$AUTH"          # status and result
+curl -s -X POST localhost:8080/v1/documents/<document id>/refetch -H "$AUTH"
+```
+
+A dataset manifest (YAML) lists public documents to fetch into a source, optionally pinned
+by SHA-256 so a changed publication is reported instead of silently stored. The format is
+described in `backend/src/openepi/infra/datasets.py`.
+
+```sh
+docker compose run --rm -v "$PWD/manifest.yaml:/m.yaml:ro" api \
+  openepi dataset fetch /m.yaml --org example --as admin
+```
+
 Other operator commands: `openepi group add`, `openepi principal add` (people or service
 identities such as AI agents, with roles and access groups), `openepi token create` and
 `openepi token revoke`. Run `openepi --help` inside the container for details.
