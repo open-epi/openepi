@@ -50,3 +50,14 @@ def test_document_paths_cannot_escape_the_suite(tmp_path: Path) -> None:
     suite = load(_copy(tmp_path))
     with pytest.raises(ValueError, match="escapes"):
         suite.document_bytes("../corpus.yaml")
+
+
+def test_unknown_bars_are_refused(tmp_path: Path) -> None:
+    from openepi.evaluation.runner import run
+
+    suite_dir = tmp_path / "s"
+    shutil.copytree(DEFAULT_SUITE.parent / "syn-adv", suite_dir)
+    cases = suite_dir / "cases.yaml"
+    cases.write_text(cases.read_text().replace("bars: [", "bars: [no_such_bar, "))
+    with pytest.raises(ValueError, match="no_such_bar"):
+        run(None, load(suite_dir))  # type: ignore[arg-type]  # refused before the database is used

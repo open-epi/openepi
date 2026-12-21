@@ -10,6 +10,8 @@ from typing import Any
 
 from openepi.evaluation.runner import Report
 
+COUNTS = ("access_leaks", "injection_false_positives")  # shown as counts, not ratios
+
 
 def to_json(report: Report) -> str:
     data: dict[str, Any] = asdict(report)
@@ -20,7 +22,7 @@ def to_json(report: Report) -> str:
 def _fmt(name: str, value: float | None) -> str:
     if value is None:
         return "n/a"
-    return f"{value:.0f}" if name == "access_leaks" else f"{value:.1%}"
+    return f"{value:.0f}" if name in COUNTS else f"{value:.1%}"
 
 
 def to_markdown(report: Report) -> str:
@@ -40,7 +42,7 @@ def to_markdown(report: Report) -> str:
         if bar is not None:
             bar_text = f"{'≥' if bar['direction'] == 'min' else '≤'} {_fmt(name, bar['bar'])}"
         met = "" if bar is None else ("yes" if bar["met"] else "**no**")
-        count = f"{num}" if name == "access_leaks" else f"{num}/{den}"
+        count = f"{num}" if name in COUNTS else f"{num}/{den}"
         lines.append(f"| {name} | {_fmt(name, report.metrics[name])} | {count} | {bar_text} | {met} |")
     failed = [c for c in report.cases if not c.passed]
     lines += ["", f"## Cases: {len(report.cases) - len(failed)} of {len(report.cases)} passed", ""]

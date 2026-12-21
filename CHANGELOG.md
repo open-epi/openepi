@@ -122,6 +122,14 @@ All notable changes to this project are documented here. The format follows
   defined terms a version uses ("the Employee") but neither defines nor gets from a document it
   cites, with where they are defined. The benchmark labels these findings (cases T01 and T02),
   and they count toward its quality precision and recall bars.
+- Prompt-injection flags (backlog E4.6, threat model 07 §5): when a version is parsed, rules
+  (extractor `inj-1`) flag text that addresses an AI system, asks it to ignore instructions,
+  imitates chat-role markers, asks for a system prompt, or hides characters. Provisions and
+  search hits carry `injection_suspected`; `GET /v1/document-versions/{id}/injection-flags` and
+  `GET /v1/quality/injection` list the flags. New SYN-ADV benchmark suite (20 seeded injections
+  in Markdown, HTML, text, tables, footnotes, hidden HTML and invisible characters, plus a clean
+  AI-use guideline) with bars for injection recall (100%), precision and false positives; SYN-MUNI
+  now also requires zero flags. Suites can name the bars they are judged by.
 
 ### Fixed
 

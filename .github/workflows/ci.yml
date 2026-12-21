@@ -70,6 +70,7 @@ jobs:
         run: |
           uv run openepi migrate
           uv run python -m openepi.evaluation --out ../benchmark-report
+          uv run python -m openepi.evaluation --suite ../benchmarks/syn-adv --out ../benchmark-report/syn-adv
       - name: Upload benchmark report
         if: always()
         uses: actions/upload-artifact@v4

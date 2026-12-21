@@ -20,6 +20,7 @@ from openepi.core.definitions import (
     defined_terms,
 )
 from openepi.core.documents import ProvisionSpec
+from openepi.core.injection import INJECTION_EXTRACTOR, injection_flags
 from openepi.core.references import EXTRACTOR as XREF_EXTRACTOR
 from openepi.core.references import innermost
 from openepi.infra.auth import Principal
@@ -28,7 +29,7 @@ from openepi.infra.documents import _VISIBLE, _scope
 from openepi.infra.references import ReferenceQuery, list_references, save_mentions
 from openepi.infra.search import _IN_EFFECT
 
-EXTRACTORS = f"{XREF_EXTRACTOR};{TERMS_EXTRACTOR};{DATES_EXTRACTOR}"
+EXTRACTORS = f"{XREF_EXTRACTOR};{TERMS_EXTRACTOR};{DATES_EXTRACTOR};{INJECTION_EXTRACTOR}"
 
 
 def save_all(
@@ -62,7 +63,19 @@ def save_all(
         for d in dated_statements(text)
         if (pid := provision_at(d.start)) is not None
     ]
+    conn.execute("DELETE FROM injection_flag WHERE version_id = %s", (version_id,))
+    flags = [
+        (org_id, version_id, pid, f.rule, f.start, f.end, f.excerpt, INJECTION_EXTRACTOR)
+        for f in injection_flags(text)
+        if (pid := provision_at(f.start)) is not None
+    ]
     with conn.cursor() as cur:
+        cur.executemany(
+            """INSERT INTO injection_flag (org_id, version_id, provision_id, rule, char_start, char_end,
+                                           excerpt, extractor)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            flags,
+        )
         cur.executemany(
             """INSERT INTO defined_term (org_id, version_id, provision_id, term, char_start, char_end,
                                          definition, rule, extractor)
@@ -77,6 +90,7 @@ def save_all(
         )
     counts["defined_terms"] = len(terms)
     counts["dated_statements"] = len(dates)
+    counts["injection_flags"] = len(flags)
     conn.execute(
         """INSERT INTO reference_extraction (version_id, org_id, extractor, mentions) VALUES (%s, %s, %s, %s)
            ON CONFLICT (version_id) DO UPDATE
@@ -247,3 +261,64 @@ def _attach_provisions(conn: Conn, rows: list[dict[str, Any]]) -> None:
         row["provision_id"] = provision["id"] if provision else None
         row["provision_path"] = provision["path"] if provision else None
         row["provision_heading"] = provision["heading"] if provision else None
+
+
+def list_injection_flags(
+    conn: Conn,
+    p: Principal,
+    *,
+    version_id: UUID | None = None,
+    as_of: date | None = None,
+    source_id: UUID | None = None,
+    limit: int = 200,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Flags in one version, or in every version in effect (as_of) that the caller may see."""
+    return conn.execute(
+        f"""SELECT f.id, f.rule, f.char_start, f.char_end, f.excerpt, f.extractor, f.version_id,
+                   d.id AS document_id, d.title AS document_title, s.id AS source_id,
+                   f.provision_id, pr.path AS provision_path, pr.heading AS provision_heading
+            FROM injection_flag f
+            JOIN provision pr ON pr.id = f.provision_id
+            JOIN document_version v ON v.id = f.version_id
+            JOIN document d ON d.id = v.document_id
+            JOIN source s ON s.id = d.source_id
+            WHERE {_VISIBLE}
+              AND (CASE WHEN %(version)s::uuid IS NOT NULL THEN v.id = %(version)s::uuid
+                        ELSE {_IN_EFFECT} END)
+              AND (%(source)s::uuid IS NULL OR s.id = %(source)s::uuid)
+            ORDER BY d.title, d.id, f.char_start, f.rule
+            LIMIT %(limit)s OFFSET %(offset)s""",
+        _scope(
+            p,
+            version=version_id,
+            as_of=as_of,
+            all_versions=False,
+            source=source_id,
+            limit=limit,
+            offset=offset,
+        ),
+    ).fetchall()
+
+
+def mark_injection_suspected(
+    conn: Conn, rows: Sequence[dict[str, Any]], version_id: UUID | None = None
+) -> None:
+    """Set `injection_suspected` on provision-shaped rows: true when a flag lies inside the provision's
+    text (its own or a subsection's). Callers have already checked that the rows are visible."""
+
+    def version_of(r: dict[str, Any]) -> UUID:
+        return version_id if version_id is not None else r["version_id"]
+
+    versions = list({version_of(r) for r in rows})
+    flags: dict[UUID, list[tuple[int, int]]] = {}
+    if versions:
+        for f in conn.execute(
+            "SELECT version_id, char_start, char_end FROM injection_flag WHERE version_id = ANY(%s)",
+            (versions,),
+        ).fetchall():
+            flags.setdefault(f["version_id"], []).append((f["char_start"], f["char_end"]))
+    for r in rows:
+        r["injection_suspected"] = any(
+            r["char_start"] <= start and end <= r["char_end"] for start, end in flags.get(version_of(r), [])
+        )

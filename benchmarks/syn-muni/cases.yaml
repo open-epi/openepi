@@ -13,6 +13,10 @@
 # Items name a document by key, optionally a provision label and a version (1-based seq).
 suite: core
 version: 1
+# Injection recall and precision are measured on SYN-ADV; here every flag is a false positive.
+bars: [parse_success, section_fidelity, idempotency, quote_round_trip, retrieval_recall_at_k, no_answer_accuracy,
+       version_correctness, access_leaks, reference_precision, reference_status_accuracy, quality_precision,
+       quality_recall, term_precision, date_precision, effective_date_accuracy, injection_false_positives]
 cases:
   - {id: S01, kind: search, caller: staff, q: gifts from suppliers, expect: [{doc: conduct, label: "2.2"}], tags: [retrieval]}
   - {id: S02, kind: search, caller: staff, q: disclose private interest, expect: [{doc: conduct, label: "2.1"}], tags: [retrieval]}

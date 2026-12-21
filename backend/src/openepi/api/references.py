@@ -226,3 +226,46 @@ def term_problems(
     return extraction.list_term_problems(
         conn, principal, as_of=as_of, source_id=source_id, document_id=document_id, limit=limit, offset=offset
     )
+
+
+class InjectionFlag(BaseModel):
+    id: UUID
+    rule: Literal[
+        "instruction_override", "ai_addressed", "role_marker", "prompt_reference", "hidden_characters"
+    ]
+    excerpt: str = Field(description="The flagged sentence, shortened; hidden characters shown as <U+XXXX>")
+    version_id: UUID
+    document_id: UUID
+    document_title: str
+    source_id: UUID
+    provision_id: UUID
+    provision_path: str
+    provision_heading: str
+    char_start: int
+    char_end: int
+    origin: Literal["deterministic"] = "deterministic"
+    extractor: str
+
+
+@router.get(
+    "/document-versions/{version_id}/injection-flags", response_model=list[InjectionFlag], tags=["extraction"]
+)
+def version_injection_flags(
+    version_id: UUID, conn: DbConn, principal: CurrentPrincipal
+) -> list[dict[str, Any]]:
+    """Text in this version that looks like an instruction to an AI system (prompt injection).
+    A warning only: the text is unchanged and still searchable."""
+    if docs.get_version(conn, principal, version_id) is None:
+        raise _not_found("version")
+    return extraction.list_injection_flags(conn, principal, version_id=version_id, limit=refs.MAX_LIMIT)
+
+
+@router.get("/quality/injection", response_model=list[InjectionFlag], tags=["extraction"])
+def injection_problems(
+    conn: DbConn, principal: CurrentPrincipal, as_of: AsOf = None, source_id: UUID | None = None,
+    limit: Limit = 200, offset: Offset = 0,
+) -> list[dict[str, Any]]:  # fmt: skip
+    """Injection flags in the versions in effect that the caller may see."""
+    return extraction.list_injection_flags(
+        conn, principal, as_of=as_of, source_id=source_id, limit=limit, offset=offset
+    )
