@@ -123,8 +123,15 @@ def _llm_command(args: argparse.Namespace, settings: Settings) -> int:
     if config is None:
         print("text generation is off (OPENEPI_LLM_PROVIDER=none)")
         return 0
-    endpoint = config.base_url or "Anthropic API (SDK default)"
+    defaults = {
+        "anthropic": "Anthropic API (SDK default)",
+        "bedrock": f"Amazon Bedrock, region {config.aws_region or 'from AWS_REGION'} (SDK default)",
+        "foundry": f"Microsoft Foundry resource {config.azure_resource} (SDK default)",
+    }
+    endpoint = config.base_url or defaults.get(config.provider, "")
     print(f"provider: {config.provider}\nmodel:    {config.model}\nendpoint: {endpoint}")
+    if config.extra_headers:  # names only: values may be secrets
+        print(f"headers:  {', '.join(sorted(config.extra_headers))}")
     if args.action == "show":
         return 0
     try:

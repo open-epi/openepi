@@ -22,6 +22,10 @@ dependencies = [
     "anthropic>=2.23,<3",
 ]
 
+[project.optional-dependencies]
+# Claude on Amazon Bedrock with AWS credentials (SigV4). Not needed with a Bedrock API key.
+aws = ["anthropic[bedrock]>=2.23,<3"]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",

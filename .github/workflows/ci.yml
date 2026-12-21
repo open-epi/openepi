@@ -48,9 +48,11 @@ jobs:
         run: uv run lint-imports
       - name: Runtime dependency licences
         run: uv run python ../scripts/check_licenses.py
+      - name: Optional extras licences
+        run: uv sync --locked --all-extras && uv run python ../scripts/check_licenses.py aws && uv sync --locked
       - name: Known vulnerabilities
         run: |
-          uv export --locked --no-dev --no-emit-project --format requirements-txt > /tmp/requirements.txt
+          uv export --locked --no-dev --all-extras --no-emit-project --format requirements-txt > /tmp/requirements.txt
           uvx pip-audit --strict --requirement /tmp/requirements.txt
       - name: Example access policy (Open Policy Agent)
         run: |
