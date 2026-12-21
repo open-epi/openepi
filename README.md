@@ -267,6 +267,19 @@ Each extraction is a run with its own counts (verified, unverified, dropped, fai
 a later run never changes an earlier one, and readers see the latest run that found anything.
 Set `OPENEPI_STATEMENTS_ON_PARSE=true` to extract automatically after every parse.
 
+To see what a new version changed, compare it with the previous version of its document:
+
+```sh
+curl -s "localhost:8080/v1/document-versions/$VERSION/changes" -H "$AUTH"
+```
+
+Each provision is `same_as_previous`, `changed_from` (with its predecessor and a similarity) or
+`added`, and the previous version's leftovers are listed as removed. Once both versions have
+statements, each statement is linked the same way when its run is stored. The rule (`match-1`)
+is deterministic: identical text (ignoring typography) first, then the same section (by heading,
+ignoring its number) with similar text, then nearly identical text anywhere. Reviews are never
+carried over automatically.
+
 How well a given model does is measured by the statement benchmark: 31 hand-labelled statements
 in five synthetic documents, scored for recall, kind accuracy and quote verification with
 `python -m openepi.evaluation --with-model` (see [benchmarks](benchmarks/README.md)). No model
@@ -311,7 +324,7 @@ Actions are the API operation names: `me`, `create_source`, `list_sources`, `get
 `create_evidence`, `get_evidence`, `verify_evidence`, `list_evidence`, `get_job`,
 `version_references`, `referenced_by`, `reference_problems`, `defined_terms`,
 `dated_statements`, `term_problems`, `version_injection_flags`, `injection_problems`,
-`update_source`, `list_model_calls`, `model_usage`, `extract_statements`, `version_statements`.
+`update_source`, `list_model_calls`, `model_usage`, `extract_statements`, `version_statements`, `version_changes`.
 
 [`deploy/opa/authz.rego`](deploy/opa/authz.rego) is an example: service accounts (automation
 and AI agents) may read but not change documents, never act as administrators, and never see

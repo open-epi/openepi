@@ -19,6 +19,7 @@ from openepi.core.prompts import Material
 from openepi.infra.auth import Principal
 from openepi.infra.db import Conn
 from openepi.infra.documents import _VISIBLE, _scope
+from openepi.infra.matching import link_statements
 from openepi.infra.model_calls import Input, ModelCallFailed, ModelCallRefused, ModelGuard
 
 EXTRACT_JOB = "statements.extract"
@@ -119,6 +120,7 @@ def extract_version(
                     s.object, Jsonb(c.conditions), Jsonb(s.facets.model_dump()), call_id,
                 ),
             )  # fmt: skip
+        linked = link_statements(conn, version["org_id"], run["id"], version_id) if found else 0
     return {
         "run_id": str(run["id"]),
         "status": status,
@@ -127,6 +129,7 @@ def extract_version(
         "statements": len(found),
         "verified": verified,
         "dropped": dropped,
+        "linked_to_previous": linked,
     }
 
 

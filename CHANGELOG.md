@@ -148,6 +148,10 @@ All notable changes to this project are documented here. The format follows
   checked against their text on every run. `python -m openepi.evaluation --with-model` extracts
   with the configured model and scores statement recall, kind accuracy and quote verification,
   and lists unmatched statements for human precision review.
+- Version changes (backlog E4.5): `GET /v1/document-versions/{id}/changes` compares a version
+  with the previous version of its document. Provisions and statements are `same_as_previous`,
+  `changed_from` or added, and leftovers are listed as removed, by a deterministic rule
+  (`match-1`). Statement links are stored with each extraction run.
 
 ### Fixed
 
