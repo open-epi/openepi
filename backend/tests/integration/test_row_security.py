@@ -30,6 +30,8 @@ TABLES = (
     "defined_term",
     "dated_statement",
     "injection_flag",
+    "statement_run",
+    "statement",
 )
 
 
@@ -57,6 +59,7 @@ def seeded(world: World) -> dict[str, uuid.UUID]:
         json={"version_id": up["version_id"], "quote": "Reviewed every year."},
         headers=world.curator,
     )
+    _extract_one_statement_each(world)
     groups = {
         r["slug"]: r["id"]
         for r in world.conn.execute(
@@ -64,6 +67,25 @@ def seeded(world: World) -> dict[str, uuid.UUID]:
         ).fetchall()
     }
     return groups
+
+
+def _extract_one_statement_each(world: World) -> None:
+    from openepi.infra.model_calls import ModelGuard
+    from openepi.infra.statements import extract_version, load_provisions
+    from tests.integration.test_model_guard import ScriptedLLM
+    from tests.integration.test_statements import answer, statement
+
+    versions = world.conn.execute(
+        "SELECT id FROM document_version WHERE org_id = %s", (world.org_id,)
+    ).fetchall()
+    for v in versions:
+        _, provisions = load_provisions(world.conn, v["id"])
+        quote = (
+            "Finance only." if any("Finance only." in p.text for p in provisions) else "Reviewed every year."
+        )
+        [ref] = [p.ref for p in provisions if quote in p.text]
+        llm = ScriptedLLM([answer(statement(ref, quote))] * 3)
+        extract_version(world.conn, ModelGuard(llm, external=True), v["id"], actor_id="user:t")  # type: ignore[arg-type]
 
 
 @pytest.fixture
@@ -98,6 +120,7 @@ def test_group_members_see_only_their_sources(
     assert hr["source"] == 1 and hr["document"] == 1 and hr["evidence"] == 1 and hr["provision"] == 6
     assert hr["text_reference"] == 1 and hr["reference_extraction"] == 1  # "Records Policy"
     assert hr["injection_flag"] == 0
+    assert hr["statement"] == 1 and hr["statement_run"] == 1
     titles = [r["title"] for r in app_conn.execute("SELECT title FROM document").fetchall()]
     assert titles == ["a.md"]
     app_conn.rollback()  # the context is per transaction
@@ -107,6 +130,8 @@ def test_group_members_see_only_their_sources(
     assert fin["document"] == 1 and fin["evidence"] == 0
     assert fin["text_reference"] == 1 and fin["reference_extraction"] == 1
     assert fin["injection_flag"] == 1
+    assert fin["statement"] == 1 and fin["statement_run"] == 1
+    assert app_conn.execute("SELECT quote FROM statement").fetchone() == {"quote": "Finance only."}
     assert (
         "Finance only."
         in app_conn.execute("SELECT canonical_text FROM document_version").fetchone()["canonical_text"]

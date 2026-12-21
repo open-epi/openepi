@@ -78,6 +78,14 @@ def _parse_document(conn: Conn, job: jobs.Job) -> dict[str, Any]:
     count = documents.save_parsed(conn, version_id, version["org_id"], parsed)
     if get_settings().embeddings_url:
         jobs.enqueue(conn, version["org_id"], EMBED_JOB, {"version_id": str(version_id)}, created_by="system")
+    settings = get_settings()
+    if settings.statements_on_parse and settings.llm_provider != "none":
+        from openepi.infra.statements import EXTRACT_JOB
+
+        jobs.enqueue(
+            conn, version["org_id"], EXTRACT_JOB, {"version_id": str(version_id), "requested_by": "system"},
+            created_by="system", max_attempts=1,
+        )  # fmt: skip
     return {"parsed": True, "provisions": count, "chars": len(parsed.text)}
 
 
@@ -115,6 +123,29 @@ def _embed_document(conn: Conn, job: jobs.Job) -> dict[str, Any]:
             (row["provision_id"], settings.embeddings_model, version_id, to_pgvector(vector)),
         )
     return {"embedded": len(rows), "model": settings.embeddings_model}
+
+
+@handler("statements.extract")
+def _extract_statements(conn: Conn, job: jobs.Job) -> dict[str, Any]:
+    """Extract statements from a parsed version with the configured model (E4.3).
+
+    Runs once (no automatic retry: each attempt costs model calls). The guardrails decide
+    whether the version's source may be sent to the model; a refusal is recorded on the run.
+    """
+    from uuid import UUID
+
+    from openepi.infra.statements import extract_version
+
+    guard = get_settings().model_guard()
+    if guard is None:
+        return {"skipped": "text generation is off (OPENEPI_LLM_PROVIDER=none)"}
+    return extract_version(
+        conn,
+        guard,
+        UUID(str(job.payload["version_id"])),
+        actor_id=str(job.payload.get("requested_by") or "system"),
+        job_id=job.id,
+    )
 
 
 FETCH_META = ("external_ref", "document_id", "title", "version_label", "effective_from", "instrument_type")

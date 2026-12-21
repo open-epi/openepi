@@ -240,7 +240,7 @@ def test_the_log_is_append_only(world: World) -> None:
     for statement in (
         "UPDATE model_call SET outcome = 'error'",
         "DELETE FROM model_call",
-        "TRUNCATE model_call",
+        "TRUNCATE model_call CASCADE",  # refused as a whole, so nothing is emptied
     ):
         with pytest.raises(psycopg.errors.IntegrityConstraintViolation):
             world.conn.execute(statement)

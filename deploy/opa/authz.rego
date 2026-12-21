@@ -15,7 +15,7 @@ package openepi.authz
 # versions or sources.
 service_writes := {
 	"create_source", "update_source", "upload_document", "fetch_document", "refetch_document",
-	"update_version",
+	"update_version", "extract_statements",
 }
 
 # Access groups whose content service accounts may not see, even when they are members.
