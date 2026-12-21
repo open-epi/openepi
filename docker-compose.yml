@@ -7,7 +7,11 @@
 name: openepi
 
 x-backend: &backend
-  build: ./backend
+  build:
+    context: ./backend
+    args:
+      # Optional extras, e.g. `aws` for Claude on Amazon Bedrock with AWS credentials (SigV4).
+      OPENEPI_EXTRAS: ${OPENEPI_EXTRAS:-}
   image: openepi-backend:dev
   environment:
     OPENEPI_ENV: ${OPENEPI_ENV:-development}
@@ -25,6 +29,11 @@ x-backend: &backend
     OPENEPI_LLM_BASE_URL: ${OPENEPI_LLM_BASE_URL:-}
     OPENEPI_LLM_API_KEY: ${OPENEPI_LLM_API_KEY:-}
     OPENEPI_LLM_EFFORT: ${OPENEPI_LLM_EFFORT:-high}
+    OPENEPI_LLM_AWS_REGION: ${OPENEPI_LLM_AWS_REGION:-}
+    OPENEPI_LLM_AZURE_RESOURCE: ${OPENEPI_LLM_AZURE_RESOURCE:-}
+    OPENEPI_LLM_EXTRA_HEADERS: ${OPENEPI_LLM_EXTRA_HEADERS:-}
+    OPENEPI_LLM_REFUSAL_FALLBACKS: ${OPENEPI_LLM_REFUSAL_FALLBACKS:-true}
+    OPENEPI_EMBEDDINGS_EXTRA_HEADERS: ${OPENEPI_EMBEDDINGS_EXTRA_HEADERS:-}
   read_only: true  # the root filesystem; uploaded files go to the files volume
   tmpfs: [/tmp]
   volumes: [files:/var/lib/openepi/files]
@@ -82,6 +91,11 @@ services:
       OPENEPI_LLM_BASE_URL: ${OPENEPI_LLM_BASE_URL:-}
       OPENEPI_LLM_API_KEY: ${OPENEPI_LLM_API_KEY:-}
       OPENEPI_LLM_EFFORT: ${OPENEPI_LLM_EFFORT:-high}
+      OPENEPI_LLM_AWS_REGION: ${OPENEPI_LLM_AWS_REGION:-}
+      OPENEPI_LLM_AZURE_RESOURCE: ${OPENEPI_LLM_AZURE_RESOURCE:-}
+      OPENEPI_LLM_EXTRA_HEADERS: ${OPENEPI_LLM_EXTRA_HEADERS:-}
+      OPENEPI_LLM_REFUSAL_FALLBACKS: ${OPENEPI_LLM_REFUSAL_FALLBACKS:-true}
+      OPENEPI_EMBEDDINGS_EXTRA_HEADERS: ${OPENEPI_EMBEDDINGS_EXTRA_HEADERS:-}
       OPENEPI_WORKER_ID: worker-1
     depends_on:
       migrate: {condition: service_completed_successfully}

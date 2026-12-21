@@ -111,10 +111,14 @@ Text generation uses Claude by default (`claude-opus-5-5`). Set the provider in 
 
 | Provider | Settings |
 |---|---|
-| Claude (default) | `OPENEPI_LLM_API_KEY` or `ANTHROPIC_API_KEY` |
+| Claude from Anthropic (default) | `OPENEPI_LLM_API_KEY` or `ANTHROPIC_API_KEY` |
+| Claude on Amazon Bedrock | `OPENEPI_LLM_PROVIDER=bedrock`, `OPENEPI_LLM_AWS_REGION`, and a Bedrock API key in `OPENEPI_LLM_API_KEY` (or AWS credentials, see below). Model default `anthropic.claude-opus-5-5` |
+| Claude on Microsoft Foundry | `OPENEPI_LLM_PROVIDER=foundry`, `OPENEPI_LLM_AZURE_RESOURCE`, `OPENEPI_LLM_API_KEY`. `OPENEPI_LLM_MODEL` is the deployment name (default `claude-opus-5-5`) |
 | OpenAI | `OPENEPI_LLM_PROVIDER=openai`, `OPENEPI_LLM_MODEL`, `OPENEPI_LLM_API_KEY` |
 | Google Gemini | `OPENEPI_LLM_PROVIDER=gemini`, `OPENEPI_LLM_MODEL`, `OPENEPI_LLM_API_KEY` |
-| Local (Ollama, vLLM, llama.cpp, LM Studio) | `OPENEPI_LLM_PROVIDER=openai_compatible`, `OPENEPI_LLM_BASE_URL`, `OPENEPI_LLM_MODEL` |
+| Other models on Bedrock | `OPENEPI_LLM_PROVIDER=bedrock_openai`, `OPENEPI_LLM_AWS_REGION`, `OPENEPI_LLM_MODEL`, `OPENEPI_LLM_API_KEY` |
+| Other models on Foundry (GPT and others) | `OPENEPI_LLM_PROVIDER=foundry_openai`, `OPENEPI_LLM_AZURE_RESOURCE`, `OPENEPI_LLM_MODEL` (deployment name), `OPENEPI_LLM_API_KEY` |
+| AI gateway or local server (LiteLLM, Kong, Portkey, Ollama, vLLM, llama.cpp, LM Studio) | `OPENEPI_LLM_PROVIDER=openai_compatible`, `OPENEPI_LLM_BASE_URL`, `OPENEPI_LLM_MODEL` |
 | Off | `OPENEPI_LLM_PROVIDER=none` |
 
 `openepi llm show` prints the configuration without sending anything; `openepi llm check`
@@ -122,6 +126,27 @@ sends one fixed test prompt. Prompts will include policy text, so pick a provide
 organization has approved for that content. Embeddings are configured separately (above):
 Anthropic offers no embedding model, so use the local default, or a hosted model at 1024
 dimensions with `OPENEPI_EMBEDDINGS_SEND_DIMENSIONS=true`.
+
+**AI gateways.** Point `OPENEPI_LLM_BASE_URL` at the gateway. With `openai_compatible` it
+receives OpenAI-style `/chat/completions` requests. With `anthropic` it receives Anthropic
+Messages requests (`/v1/messages`), which LiteLLM, for example, can route to Claude. If the
+gateway uses its own key header, set it as JSON in `OPENEPI_LLM_EXTRA_HEADERS`, for example
+`{"apikey": "..."}` for Kong's key-auth or `{"x-portkey-api-key": "..."}`. Then leave
+`OPENEPI_LLM_API_KEY` empty and no Authorization header is sent. `OPENEPI_EMBEDDINGS_EXTRA_HEADERS`
+does the same for embeddings. If a gateway rejects Anthropic beta headers, set
+`OPENEPI_LLM_REFUSAL_FALLBACKS=false`. Header values are secrets: `llm show` prints only their
+names.
+
+**Bedrock with AWS credentials.** Without a Bedrock API key, OpenEPI signs requests with AWS
+SigV4 from the standard AWS credential chain (environment variables, profile, or role). This
+needs the optional `aws` extra: build the image with `OPENEPI_EXTRAS=aws` in `.env`, or
+`uv sync --extra aws` for a local install.
+
+Anthropic's refusal fallback is available only with Anthropic's own API. On Bedrock and
+Foundry, a refusal is reported as one. GitHub Copilot is not offered: GitHub retired its model
+API for applications (GitHub Models) in July 2026, and Copilot itself is licensed per user. To
+buy models through Microsoft, use the Foundry options. See
+[ADR 0010](docs/adr/0010-cloud-platforms-and-ai-gateways.md).
 
 ### Cross-references
 

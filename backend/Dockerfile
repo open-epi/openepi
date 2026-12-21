@@ -7,9 +7,13 @@ RUN pip install --no-cache-dir "uv>=0.11,<0.12"
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project
+# Optional extras (comma-separated), e.g. --build-arg OPENEPI_EXTRAS=aws
+ARG OPENEPI_EXTRAS=""
+RUN extras=""; for e in $(echo "$OPENEPI_EXTRAS" | tr ',' ' '); do extras="$extras --extra $e"; done; \
+    uv sync --locked --no-dev --no-install-project $extras
 COPY src ./src
-RUN uv sync --locked --no-dev --no-editable
+RUN extras=""; for e in $(echo "$OPENEPI_EXTRAS" | tr ',' ' '); do extras="$extras --extra $e"; done; \
+    uv sync --locked --no-dev --no-editable $extras
 
 FROM python:3.13-slim
 RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin openepi \

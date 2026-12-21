@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Check the licences of OpenEPI's *runtime* dependency closure against the allow-list.
 
-Run inside the backend environment: `uv run python ../scripts/check_licenses.py`.
+Run inside the backend environment: `uv run python ../scripts/check_licenses.py`. Optional
+extras are checked when named and installed: `... check_licenses.py aws`.
 Policy: docs/adr/0007-dependency-licence-policy.md. Packages whose licence needs a human
 decision are listed in REVIEWED with the reason; anything else must match ALLOWED.
 """
@@ -43,11 +44,11 @@ def _norm(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def closure(root: str) -> set[str]:
+def closure(root: str, root_extras: frozenset[str] = frozenset()) -> set[str]:
     """Runtime dependency names of root, following the extras each requirement asks for."""
     seen: set[tuple[str, frozenset[str]]] = set()
     names: set[str] = set()
-    stack: list[tuple[str, frozenset[str]]] = [(root, frozenset())]
+    stack: list[tuple[str, frozenset[str]]] = [(root, root_extras)]
     while stack:
         name, extras = stack.pop()
         name = _norm(name)
@@ -83,7 +84,7 @@ def licences(name: str) -> set[str]:
 
 def main() -> int:
     problems = []
-    for name in sorted(closure(ROOT)):
+    for name in sorted(closure(ROOT, frozenset(sys.argv[1:]))):
         if name in REVIEWED:
             print(f"reviewed  {name}: {REVIEWED[name]}")
             continue
