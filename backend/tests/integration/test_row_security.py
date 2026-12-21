@@ -33,6 +33,9 @@ TABLES = (
     "statement_run",
     "statement",
     "statement_link",
+    "assessment",
+    "assessment_result",
+    "finding",
 )
 
 
@@ -180,3 +183,42 @@ def test_api_requests_run_as_the_app_role(world: World) -> None:
     pool = world.client.app.state.pool  # type: ignore[attr-defined]
     with pool.connection() as conn:
         assert conn.execute("SELECT current_user AS u").fetchone()["u"] == "openepi_app"
+
+
+def test_assessments_are_visible_to_the_asker_and_administrators_only(
+    world: World, seeded: dict[str, uuid.UUID], app_conn: Conn
+) -> None:
+    from openepi.infra import assessments
+    from openepi.infra.model_calls import ModelGuard
+    from tests.integration.test_assessments import answer, item
+    from tests.integration.test_model_guard import ScriptedLLM
+
+    ids = {
+        r["handle"]: r["id"]
+        for r in world.conn.execute("SELECT handle, id FROM principal WHERE org_id = %s", (world.org_id,))
+    }
+    r = world.client.post(
+        "/v1/assessments", json={"question": "How often is it reviewed?"}, headers=world.reader
+    )
+    aid = uuid.UUID(r.json()["assessment_id"])
+    guard = ModelGuard(ScriptedLLM([answer(item("c1", "Reviewed every year."))]), external=True)  # type: ignore[arg-type]
+    assert assessments.run(world.conn, guard, aid)["findings"] == 1
+
+    def seen(principal: str, admin: bool = False) -> tuple[int, int, int]:
+        set_access_context(app_conn, world.org_id, admin, [seeded["hr"]], ids[principal])
+        c = _counts(app_conn, world.org_id)
+        app_conn.rollback()
+        return c["assessment"], c["assessment_result"], c["finding"]
+
+    assert seen("reader") == (1, 1, 1)
+    assert seen("curator") == (0, 0, 0)  # same group, someone else's question
+    assert seen("admin", admin=True) == (1, 1, 1)
+
+    set_access_context(app_conn, world.org_id, False, [seeded["hr"]], ids["curator"])
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        app_conn.execute(
+            "INSERT INTO assessment (org_id, principal_id, question, as_of) "
+            "VALUES (%s, %s, 'q', current_date)",
+            (world.org_id, ids["reader"]),
+        )
+    app_conn.rollback()

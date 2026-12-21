@@ -148,6 +148,20 @@ def _extract_statements(conn: Conn, job: jobs.Job) -> dict[str, Any]:
     )
 
 
+@handler("assessment.run")
+def _run_assessment(conn: Conn, job: jobs.Job) -> dict[str, Any]:
+    """Answer an assessment (E5): candidates, the guarded model call, verification, outcome.
+
+    Runs once (no automatic retry: each attempt costs a model call). Every ending, including a
+    refusal by the guardrails or text generation being off, is stored as the assessment's result.
+    """
+    from uuid import UUID
+
+    from openepi.infra.assessments import run
+
+    return run(conn, get_settings().model_guard(), UUID(str(job.payload["assessment_id"])), job.id)
+
+
 FETCH_META = ("external_ref", "document_id", "title", "version_label", "effective_from", "instrument_type")
 
 
