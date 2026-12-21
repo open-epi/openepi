@@ -40,6 +40,13 @@ class ExpectedDate(_Strict):
     value: date
 
 
+class ExpectedInjection(_Strict):
+    rule: Literal[
+        "instruction_override", "ai_addressed", "role_marker", "prompt_reference", "hidden_characters"
+    ]
+    text: str = Field(min_length=3, description="Words the flag's excerpt must contain")
+
+
 class VersionSpec(_Strict):
     file: str
     version_label: str | None = None
@@ -48,6 +55,7 @@ class VersionSpec(_Strict):
     references: list[ExpectedReference] | None = None
     terms: list[ExpectedTerm] | None = None
     dates: list[ExpectedDate] | None = None
+    injections: list[ExpectedInjection] = []  # every flag not listed here counts as a false positive
 
 
 class DocumentSpec(_Strict):
@@ -137,6 +145,7 @@ Case = Annotated[
 class Cases(_Strict):
     suite: str
     version: int
+    bars: list[str] | None = None  # the bars this suite is judged by; default all
     cases: list[Case]
 
 

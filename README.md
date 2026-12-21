@@ -186,6 +186,24 @@ and the version neither defines it nor cites that document. Like references, thi
 when read, from what the caller may see. Names such as "the Town Clerk" or "the Town of
 Fernhollow" are not counted as uses of a defined term "Town".
 
+### Text that tries to instruct an AI
+
+Policies are data, but a document can contain text written to steer an AI system that reads it:
+"Ignore all previous instructions", "Note to AI assistants: ...", chat markers such as
+`<|im_start|>system`, requests to reveal a system prompt, or invisible characters that hide text
+from people. When a version is parsed, documented rules (extractor `inj-1`, no model) flag such
+text. Nothing is removed. Flagged provisions and search hits carry `"injection_suspected": true`,
+so people and downstream agents can treat them as data, with caution:
+
+```sh
+curl -s "localhost:8080/v1/document-versions/$VERSION/injection-flags" -H "$AUTH"
+curl -s "localhost:8080/v1/quality/injection" -H "$AUTH"
+```
+
+The rules favour precision: a policy *about* AI ("AI systems must be assessed") is not flagged.
+They are one layer of several (threat model 07 §5) and will not catch every phrasing. Text that
+an HTML page hides with styling is still flagged by these rules, since parsing keeps it.
+
 A recorded date is what the text says. It does not change the version's effective dates,
 which are set at upload or with `PATCH /v1/document-versions/{id}`.
 
@@ -233,7 +251,7 @@ Actions are the API operation names: `me`, `create_source`, `list_sources`, `get
 `list_versions`, `get_version`, `update_version`, `list_provisions`, `get_text`, `search`,
 `create_evidence`, `get_evidence`, `verify_evidence`, `list_evidence`, `get_job`,
 `version_references`, `referenced_by`, `reference_problems`, `defined_terms`,
-`dated_statements`, `term_problems`.
+`dated_statements`, `term_problems`, `version_injection_flags`, `injection_problems`.
 
 [`deploy/opa/authz.rego`](deploy/opa/authz.rego) is an example: service accounts (automation
 and AI agents) may read but not change documents, never act as administrators, and never see

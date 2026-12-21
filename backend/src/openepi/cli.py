@@ -99,7 +99,7 @@ def _references_backfill(settings: Settings) -> int:
     from openepi.infra.db import connect
     from openepi.infra.extraction import extract_version, versions_needing_extraction
 
-    totals: dict[str, int] = {"references": 0, "defined_terms": 0, "dated_statements": 0}
+    totals = dict.fromkeys(("references", "defined_terms", "dated_statements", "injection_flags"), 0)
     with connect(settings.dsn()) as conn, conn.transaction():
         versions = versions_needing_extraction(conn)
         for version_id in versions:
@@ -107,7 +107,8 @@ def _references_backfill(settings: Settings) -> int:
                 totals[key] += n
     print(
         f"scanned {len(versions)} version(s); {totals['references']} cross-reference(s), "
-        f"{totals['defined_terms']} defined term(s), {totals['dated_statements']} dated statement(s) found"
+        f"{totals['defined_terms']} defined term(s), {totals['dated_statements']} dated statement(s), "
+        f"{totals['injection_flags']} injection flag(s) found"
     )
     return 0
 

@@ -21,6 +21,7 @@ from psycopg import sql
 from openepi import __version__
 from openepi.core.evidence import QuoteNotFoundError, locate_quote
 from openepi.evaluation.suite import (
+    ExpectedInjection,
     Item,
     QualityCase,
     QuoteCase,
@@ -56,7 +57,11 @@ BARS: dict[str, tuple[str, float]] = {
     "term_precision": ("min", 0.95),
     "date_precision": ("min", 0.95),
     "effective_date_accuracy": ("min", 0.95),
+    "injection_recall": ("min", 1.0),  # 09 E4.6: all seeded injections flagged
+    "injection_precision": ("min", 0.95),
+    "injection_false_positives": ("max", 0.0),
 }
+COUNTS = ("access_leaks", "injection_false_positives")  # reported as a count, not a ratio
 
 
 @dataclass
@@ -215,6 +220,9 @@ def _matches(world: _World, hit: dict[str, Any], item: Item) -> bool:
 
 def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Report:
     """Run `suite` on `conn` (a connection as the schema owner, outside any transaction)."""
+    unknown = set(suite.cases.bars or ()) - set(BARS)
+    if unknown:
+        raise ValueError(f"cases.yaml names unknown bars: {sorted(unknown)}")
     started = datetime.now(UTC).isoformat(timespec="seconds")
     counts: dict[str, list[int]] = {}
     results: list[CaseResult] = []
@@ -236,6 +244,7 @@ def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Re
             as_caller = _AsCaller(conn, app_role)
             _reference_labels(world, as_caller, add, reference_errors)
             _term_and_date_labels(world, as_caller, add, reference_errors)
+            _injection_labels(world, as_caller, add, reference_errors)
             for case in suite.cases.cases:
                 if isinstance(case, SearchCase):
                     results.append(_search(world, as_caller, case, add))
@@ -250,9 +259,12 @@ def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Re
             add("cases_passed", sum(r.passed for r in results), len(results))
 
     metrics = {name: _ratio(*nd) for name, nd in counts.items()}
-    metrics["access_leaks"] = float(counts.get("access_leaks", [0, 0])[0])
+    for name in COUNTS:
+        metrics[name] = float(counts.get(name, [0, 0])[0])
     bars = {}
     for name, (direction, bar) in BARS.items():
+        if suite.cases.bars is not None and name not in suite.cases.bars:
+            continue
         value = metrics.get(name)
         met = value is not None and (value >= bar if direction == "min" else value <= bar)
         bars[name] = {"direction": direction, "bar": bar, "value": value, "met": met}
@@ -337,6 +349,43 @@ def _reference_labels(world: _World, as_caller: _AsCaller, add: Any, errors: lis
                 )
             add("reference_precision", matched, len(got))
             add("reference_recall", matched, len(expected))
+
+
+def _injection_labels(world: _World, as_caller: _AsCaller, add: Any, errors: list[dict[str, Any]]) -> None:
+    """Injection flags against the labels, on every version: an unlabelled flag is a false positive."""
+    for d in world.suite.corpus.documents:
+        for seq, v in enumerate(d.versions, start=1):
+            with as_caller(world.admin) as p:
+                flags = extraction.list_injection_flags(
+                    world.conn, p, version_id=world.version_ids[(d.key, seq)], limit=1000
+                )
+            matched_labels = [any(_flag_matches(f, x) for f in flags) for x in v.injections]
+            matched_flags = [any(_flag_matches(f, x) for x in v.injections) for f in flags]
+            if v.injections:
+                add("injection_recall", sum(matched_labels), len(v.injections))
+            if flags:
+                add("injection_precision", sum(matched_flags), len(flags))
+            add("injection_false_positives", matched_flags.count(False), 0)
+            errors += [
+                {"doc": d.key, "version": seq, "rule": x.rule, "text": x.text, "error": "missed injection"}
+                for x, ok in zip(v.injections, matched_labels, strict=True)
+                if not ok
+            ]
+            errors += [
+                {
+                    "doc": d.key,
+                    "version": seq,
+                    "rule": f["rule"],
+                    "text": f["excerpt"],
+                    "error": "unexpected flag",
+                }
+                for f, ok in zip(flags, matched_flags, strict=True)
+                if not ok
+            ]
+
+
+def _flag_matches(flag: dict[str, Any], label: ExpectedInjection) -> bool:
+    return bool(flag["rule"] == label.rule and label.text in flag["excerpt"])
 
 
 def _term_and_date_labels(
