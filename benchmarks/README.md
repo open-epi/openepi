@@ -30,6 +30,25 @@ OPENEPI_DATABASE_URL=postgresql://... uv run python -m openepi.evaluation --out 
 CI runs it on every pull request, fails when a bar is not met, and keeps `report.json` and
 `report.md` as a build artifact.
 
+### Statement extraction (needs a model)
+
+Five SYN-MUNI documents (code of conduct, travel 2024, procurement, records, privacy) carry 31
+hand-written statement labels: an exact quote and the expected kind, with other defensible kinds
+where the force is ambiguous. Passages whose force is unclear are left unlabelled. The run
+checks on every pull request that each label quotes its document exactly once. Scoring needs a
+model, so it runs only when asked:
+
+```sh
+OPENEPI_DATABASE_URL=postgresql://... uv run python -m openepi.evaluation --with-model --out ../report
+```
+
+This sends the five documents to the configured model (OPENEPI_LLM_*; about five calls) and
+scores 08 §3.2: statement recall (bar 85%), kind accuracy (85%) and quote verification rate
+(98%). A label matches the extracted statement whose verified quote shares at least half of the
+shorter span. Precision is judged by a person: the report lists every extracted statement that
+matches no label. The model calls happen inside the rolled-back run, so the report, not the
+`model_call` log, records the calls and tokens.
+
 ## SYN-ADV (adversarial suite)
 
 Short synthetic documents of the same fictional town that carry deliberate prompt-injection text:

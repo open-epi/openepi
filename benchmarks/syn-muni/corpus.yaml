@@ -9,6 +9,12 @@
 #               hr-confidential group, where it differs.
 #   terms       every defined term, with the rule that should find it
 #   dates       every effective, approved or review date the text states
+#   statements  (five documents) every statement a careful reader would extract, by an exact
+#               quote that occurs once in the version and the expected kind; `also` lists other
+#               kinds that are defensible. Passages whose force is unclear (deferrals such as
+#               "follow the Procurement Policy", purpose statements) are left unlabelled: an
+#               extracted statement there is neither credited nor penalized, and precision is
+#               judged by a person from the report's list of unmatched statements.
 id: syn-muni
 version: 1
 callers:
@@ -38,6 +44,11 @@ documents:
           - {term: Supplier, rule: definitions_list}
         dates:
           - {role: approved, value: 2023-03-15}
+        statements:
+          - {quote: "Employees must disclose any private interest that could influence their duties to their manager in writing within 10 working days.", kind: obligation}
+          - {quote: "Employees must not accept gifts worth more than 50 dollars from any supplier.", kind: prohibition}
+          - {quote: "means any person employed by the Town, including students and volunteers.", kind: definition}
+          - {quote: "a business that sells, or offers to sell, goods or services to the Town.", kind: definition}
 
   - key: travel
     title: Travel and Expense Policy
@@ -63,6 +74,13 @@ documents:
         dates:
           - {role: effective, value: 2024-04-01}
           - {role: review, value: 2027-03-31}
+        statements:
+          - {quote: "This Policy applies to employees travelling on town business.", kind: condition, also: [other]}
+          - {quote: "Travel outside the province must be approved in advance by a department director.", kind: approval_requirement, also: [obligation]}
+          - {quote: "The daily meal allowance is 60 dollars.", kind: permission, also: [other]}
+          - {quote: "Use of a personal vehicle is reimbursed at 0.58 dollars per kilometre.", kind: permission, also: [other]}
+          - {quote: "Hotel stays are reimbursed up to 180 dollars per night.", kind: permission, also: [other]}
+          - {quote: "Claims must be submitted within 60 days of return, with receipts", kind: obligation}
 
   - key: procurement
     title: Procurement Policy
@@ -80,6 +98,16 @@ documents:
           - {mention: section 7, status: unresolved_section}  # seeded: no section 7
         terms: []  # a quoted word without "means" is not a definition
         dates: []  # a date without a cue is not recorded
+        statements:
+          - {quote: "Purchases under 5,000 dollars may be made with one written quote", kind: permission}
+          - {quote: "Purchases from 5,000 to 75,000 dollars require at least three written quotes.", kind: obligation}
+          - {quote: "Purchases over 75,000 dollars require a public tender", kind: obligation}
+          - {quote: "the contract goes to the Supplier with the lowest compliant bid", kind: obligation, also: [procedure_step, other]}
+          - {quote: "Bids marked \"confidential\" are not shared.", kind: prohibition, also: [obligation]}
+          - {quote: "Staff involved in a purchase must follow section 2.1 of the Code of Conduct.", kind: obligation}
+          - {quote: "Procurement files are kept as set out in Appendix B and the Records Management Policy.", kind: obligation}
+          - {quote: "Emergency purchases are reported to council as described in section 7.", kind: obligation, also: [procedure_step]}
+          - {quote: "Bid documents are kept for seven years after the contract ends.", kind: obligation}
 
   - key: records
     title: Records Management Policy
@@ -92,6 +120,13 @@ documents:
         terms:
           - {term: Record, rule: quoted_means}
         dates: []
+        statements:
+          - {quote: "means any information created or received by the town, in any format.", kind: definition}
+          - {quote: "The Town Clerk is responsible for the records retention schedule.", kind: responsibility}
+          - {quote: "Financial records are kept for seven years after the end of the fiscal year.", kind: obligation}
+          - {quote: "Personnel files are kept for seven years after employment ends.", kind: obligation}
+          - {quote: "Council minutes are kept permanently.", kind: obligation}
+          - {quote: "Records are destroyed securely once their retention period ends.", kind: obligation, also: [procedure_step]}
 
   - key: privacy
     title: Privacy Policy
@@ -103,6 +138,13 @@ documents:
         terms:
           - {term: personal information, rule: quoted_means}
         dates: []
+        statements:
+          - {quote: "means information about an identifiable individual.", kind: definition}
+          - {quote: "Staff collect only the personal information needed for a town service", kind: obligation, also: [prohibition]}
+          - {quote: "tell people why it is collected", kind: obligation}
+          - {quote: "Personal information is used only for the purpose for which it was collected", kind: obligation, also: [prohibition]}
+          - {quote: "A suspected privacy breach must be reported to the Town Clerk within 24 hours.", kind: obligation}
+          - {quote: "is kept according to section 3.2 of the Records Management Policy.", kind: obligation}
 
   - key: it
     title: IT Acceptable Use Policy

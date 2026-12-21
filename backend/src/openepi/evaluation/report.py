@@ -44,6 +44,15 @@ def to_markdown(report: Report) -> str:
         met = "" if bar is None else ("yes" if bar["met"] else "**no**")
         count = f"{num}" if name in COUNTS else f"{num}/{den}"
         lines.append(f"| {name} | {_fmt(name, report.metrics[name])} | {count} | {bar_text} | {met} |")
+    if report.model is None:
+        lines += ["", "Statement extraction was not run (no model). Run with `--with-model` to score it."]
+    else:
+        m = report.model
+        lines += [
+            "",
+            f"Statements extracted by `{m['provider']}` / `{m['model']}`: {m['calls']} calls "
+            f"({m['not_ok']} not ok), {m['input_tokens']} input and {m['output_tokens']} output tokens.",
+        ]
     failed = [c for c in report.cases if not c.passed]
     lines += ["", f"## Cases: {len(report.cases) - len(failed)} of {len(report.cases)} passed", ""]
     for case in failed:
@@ -52,6 +61,9 @@ def to_markdown(report: Report) -> str:
     if report.reference_errors:
         lines += ["", "## Cross-reference label differences", ""]
         lines += [f"- `{json.dumps(e, default=str)}`" for e in report.reference_errors]
+    if report.unmatched_statements:
+        lines += ["", "## Statements matching no label (judge these for precision)", ""]
+        lines += [f"- `{json.dumps(e, default=str)}`" for e in report.unmatched_statements]
     lines += ["", "## Corpus", ""]
     lines += [f"- `{name}` sha256 `{digest}`" for name, digest in sorted(report.corpus_hashes.items())]
     return "\n".join(lines) + "\n"

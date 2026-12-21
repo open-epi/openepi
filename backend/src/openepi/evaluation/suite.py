@@ -13,6 +13,8 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from openepi.core.statements import StatementKind
+
 Status = Literal[
     "resolved", "unresolved_document", "ambiguous", "unresolved_section", "target_not_in_effect",
     "superseded_target",
@@ -47,6 +49,16 @@ class ExpectedInjection(_Strict):
     text: str = Field(min_length=3, description="Words the flag's excerpt must contain")
 
 
+class ExpectedStatement(_Strict):
+    quote: str = Field(min_length=3, description="Exact words that occur once in the version")
+    kind: StatementKind
+    also: list[StatementKind] = Field(default=[], description="Other kinds that are defensible")
+
+    @property
+    def kinds(self) -> set[str]:
+        return {self.kind, *self.also}
+
+
 class VersionSpec(_Strict):
     file: str
     version_label: str | None = None
@@ -56,6 +68,7 @@ class VersionSpec(_Strict):
     terms: list[ExpectedTerm] | None = None
     dates: list[ExpectedDate] | None = None
     injections: list[ExpectedInjection] = []  # every flag not listed here counts as a false positive
+    statements: list[ExpectedStatement] | None = None  # None: not labelled for statements
 
 
 class DocumentSpec(_Strict):

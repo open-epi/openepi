@@ -267,8 +267,10 @@ Each extraction is a run with its own counts (verified, unverified, dropped, fai
 a later run never changes an earlier one, and readers see the latest run that found anything.
 Set `OPENEPI_STATEMENTS_ON_PARSE=true` to extract automatically after every parse.
 
-How well extraction does against labelled documents is not measured yet: that comes with the
-statement benchmark labels.
+How well a given model does is measured by the statement benchmark: 31 hand-labelled statements
+in five synthetic documents, scored for recall, kind accuracy and quote verification with
+`python -m openepi.evaluation --with-model` (see [benchmarks](benchmarks/README.md)). No model
+has been scored on it yet.
 
 ### Using Open Policy Agent (optional)
 

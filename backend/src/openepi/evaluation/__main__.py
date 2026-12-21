@@ -28,11 +28,22 @@ def main(argv: list[str] | None = None) -> int:
         "--suite", type=Path, default=DEFAULT_SUITE, help="suite directory (corpus.yaml, cases.yaml)"
     )
     parser.add_argument("--out", type=Path, help="write report.json and report.md to this directory")
+    parser.add_argument(
+        "--with-model",
+        action="store_true",
+        help="also extract statements with the configured model and score them (sends the corpus to the "
+        "model and costs tokens)",
+    )
     args = parser.parse_args(argv)
     settings = get_settings()
     suite = load(args.suite)
+    guard = None
+    if args.with_model:
+        guard = settings.model_guard()
+        if guard is None:
+            parser.error("--with-model needs a model (OPENEPI_LLM_PROVIDER is none)")
     with connect(settings.dsn()) as conn:
-        report = run(conn, suite, app_role=settings.db_app_role or None)
+        report = run(conn, suite, app_role=settings.db_app_role or None, guard=guard)
     markdown = fmt.to_markdown(report)
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
