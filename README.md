@@ -245,6 +245,31 @@ guardrails ([ADR 0012](docs/adr/0012-model-call-guardrails.md)):
 
 `openepi llm show` prints whether the configured model counts as external, and the budgets.
 
+### Statements
+
+A model can read a version's provisions and list what they require, forbid, permit or assign,
+as typed statements: `obligation`, `prohibition`, `permission`, `exception`,
+`responsibility`, `approval_requirement`, `definition`, `procedure_step`, `condition` or
+`other`, with subject, action, object, conditions and facets (data categories, thresholds,
+domains). Extraction goes through the guardrails above, so a source limited to self-hosted
+models is never sent to a hosted one. An administrator or policy owner starts it per version:
+
+```sh
+curl -s -X POST "localhost:8080/v1/document-versions/$VERSION/statements" -H "$AUTH"   # queues a job
+curl -s "localhost:8080/v1/document-versions/$VERSION/statements" -H "$AUTH"
+```
+
+Every statement carries the exact words it rests on. Code checks that the quote occurs exactly
+once in the statement's own provision and records where. Statements whose quote does not verify
+are kept but hidden unless you ask for `include_unverified=true`. Statements are
+`ai_extracted` and unreviewed: cite the quote and its location, not the model's restatement.
+Each extraction is a run with its own counts (verified, unverified, dropped, failed batches);
+a later run never changes an earlier one, and readers see the latest run that found anything.
+Set `OPENEPI_STATEMENTS_ON_PARSE=true` to extract automatically after every parse.
+
+How well extraction does against labelled documents is not measured yet: that comes with the
+statement benchmark labels.
+
 ### Using Open Policy Agent (optional)
 
 OpenEPI works with or without [Open Policy Agent](https://www.openpolicyagent.org/) (OPA).
@@ -284,7 +309,7 @@ Actions are the API operation names: `me`, `create_source`, `list_sources`, `get
 `create_evidence`, `get_evidence`, `verify_evidence`, `list_evidence`, `get_job`,
 `version_references`, `referenced_by`, `reference_problems`, `defined_terms`,
 `dated_statements`, `term_problems`, `version_injection_flags`, `injection_problems`,
-`update_source`, `list_model_calls`, `model_usage`.
+`update_source`, `list_model_calls`, `model_usage`, `extract_statements`, `version_statements`.
 
 [`deploy/opa/authz.rego`](deploy/opa/authz.rego) is an example: service accounts (automation
 and AI agents) may read but not change documents, never act as administrators, and never see

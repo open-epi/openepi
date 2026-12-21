@@ -137,6 +137,13 @@ All notable changes to this project are documented here. The format follows
   logs each attempt in an append-only `model_call` table without any text. New settings
   `OPENEPI_LLM_SELF_HOSTED`, `OPENEPI_SOURCE_MODEL_USE_DEFAULT`, budgets and prices; new
   endpoints `PATCH /v1/sources/{id}`, `GET /v1/model-calls` and `GET /v1/model-usage`.
+- Statement extraction (backlog E4.3, E4.4): `POST /v1/document-versions/{id}/statements` queues
+  extraction of typed statements (obligation, prohibition, permission, exception,
+  responsibility, approval requirement, definition, procedure step, condition) with subject,
+  action, object, conditions and facets, through the model guardrails. Code verifies each quote
+  inside its own provision; unverified statements are kept but hidden by default.
+  `GET /v1/document-versions/{id}/statements` returns the latest run with its counts.
+  `OPENEPI_STATEMENTS_ON_PARSE` extracts after every parse.
 
 ### Fixed
 

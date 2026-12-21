@@ -169,6 +169,11 @@ class Settings(BaseSettings):
         description="Which models a new source's text may go to, unless its creator says otherwise: any "
         "configured model, only a self-hosted one, or none.",
     )
+    statements_on_parse: bool = Field(
+        default=False,
+        description="Extract statements with the configured model whenever a version is parsed. Off: an "
+        "administrator or policy owner asks per version (POST /v1/document-versions/{id}/statements).",
+    )
     llm_monthly_token_budget: int | None = Field(
         default=None,
         ge=1,
