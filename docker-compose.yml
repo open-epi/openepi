@@ -25,6 +25,9 @@ x-backend: &backend
     OPENEPI_LLM_BASE_URL: ${OPENEPI_LLM_BASE_URL:-}
     OPENEPI_LLM_API_KEY: ${OPENEPI_LLM_API_KEY:-}
     OPENEPI_LLM_EFFORT: ${OPENEPI_LLM_EFFORT:-high}
+    OPENEPI_OPA_URL: ${OPENEPI_OPA_URL:-}
+    OPENEPI_OPA_POLICY_PATH: ${OPENEPI_OPA_POLICY_PATH:-openepi/authz}
+    OPENEPI_OPA_TOKEN: ${OPENEPI_OPA_TOKEN:-}
   read_only: true  # the root filesystem; uploaded files go to the files volume
   tmpfs: [/tmp]
   volumes: [files:/var/lib/openepi/files]
@@ -82,9 +85,25 @@ services:
       OPENEPI_LLM_BASE_URL: ${OPENEPI_LLM_BASE_URL:-}
       OPENEPI_LLM_API_KEY: ${OPENEPI_LLM_API_KEY:-}
       OPENEPI_LLM_EFFORT: ${OPENEPI_LLM_EFFORT:-high}
+      OPENEPI_OPA_URL: ${OPENEPI_OPA_URL:-}
+      OPENEPI_OPA_POLICY_PATH: ${OPENEPI_OPA_POLICY_PATH:-openepi/authz}
+      OPENEPI_OPA_TOKEN: ${OPENEPI_OPA_TOKEN:-}
       OPENEPI_WORKER_ID: worker-1
     depends_on:
       migrate: {condition: service_completed_successfully}
+
+  # Optional: `docker compose --profile opa up` and OPENEPI_OPA_URL=http://opa:8181 in .env.
+  # Replace deploy/opa/authz.rego with your organization's policy.
+  opa:
+    image: openpolicyagent/opa:1.23.3-static
+    profiles: [opa]
+    command: ["run", "--server", "--addr", ":8181", "--log-level", "error", "/policies/authz.rego"]
+    volumes: [./deploy/opa:/policies:ro]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    networks: [internal]
 
   proxy:
     image: caddy:2

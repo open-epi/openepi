@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from openepi.infra.embeddings import EmbeddingClient
     from openepi.infra.fetch import FetchPolicy
     from openepi.infra.llm import LLMClient, LLMConfig
+    from openepi.infra.opa import OPAClient
 
 
 class Settings(BaseSettings):
@@ -117,6 +118,33 @@ class Settings(BaseSettings):
         default=None,
         description="OpenAI-compatible only: name of the output limit field (default per provider).",
     )
+
+    opa_url: str | None = Field(
+        default=None,
+        description="Open Policy Agent, e.g. http://opa:8181. Unset: OpenEPI decides access by itself. "
+        "Set: every API request also needs OPA's approval, and fails closed if OPA is unavailable.",
+    )
+    opa_policy_path: str = Field(
+        default="openepi/authz",
+        pattern=r"^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$",
+        description="Path of the decision in OPA's data API (package openepi.authz -> openepi/authz).",
+    )
+    opa_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
+    opa_token: SecretStr | None = Field(default=None, description="Bearer token, if OPA requires one.")
+
+    def opa_client(self) -> OPAClient | None:
+        from openepi.infra.opa import OPAClient, OPAConfig
+
+        if not self.opa_url:
+            return None
+        return OPAClient(
+            OPAConfig(
+                url=self.opa_url,
+                policy_path=self.opa_policy_path,
+                timeout_seconds=self.opa_timeout_seconds,
+                token=(self.opa_token.get_secret_value() if self.opa_token else None) or None,
+            )
+        )
 
     def llm_config(self) -> LLMConfig | None:
         """The resolved model configuration, or None when text generation is off."""

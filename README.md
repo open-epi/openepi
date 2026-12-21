@@ -164,6 +164,52 @@ application's queries and by Postgres row-level security. The API runs as a data
 filter still returns only what the caller may see. If your database login for the API is
 already such a role, set `OPENEPI_DB_APP_ROLE=` (empty) to skip the switch.
 
+### Using Open Policy Agent (optional)
+
+OpenEPI works with or without [Open Policy Agent](https://www.openpolicyagent.org/) (OPA).
+Without it, roles and access groups decide access, as described above. With
+`OPENEPI_OPA_URL` set, every authenticated API request also asks OPA for a decision, after
+OpenEPI's own checks have identified the caller and before anything is read or changed. OPA can
+only take access away:
+
+- `allow: false` refuses the request (403, with OPA's `reason` if it gives one);
+- `roles` and `access_groups`, when present, narrow the caller's roles and groups for that
+  request (by group id or slug). Row-level security then applies the narrowed groups. Names the
+  caller does not already have are ignored, so OPA can never widen access.
+
+If OPA cannot be reached, times out or returns no usable decision, the request is refused
+(503). The health endpoint never asks OPA. The API token is never sent to OPA. Operator commands
+(`openepi ...`) and background jobs are not checked by OPA.
+
+OpenEPI queries `POST /v1/data/openepi/authz` (change it with `OPENEPI_OPA_POLICY_PATH`) with
+this input:
+
+```json
+{
+  "action": "get_source",
+  "method": "GET",
+  "route": "/v1/sources/{source_id}",
+  "path": "/v1/sources/2b1e...",
+  "path_params": {"source_id": "2b1e..."},
+  "query": {"as_of": ["2025-01-01"]},
+  "principal": {"id": "...", "org_id": "...", "handle": "agent", "kind": "service",
+                "roles": ["reader"], "access_groups": [{"id": "...", "slug": "hr"}]}
+}
+```
+
+Actions are the API operation names: `me`, `create_source`, `list_sources`, `get_source`,
+`upload_document`, `fetch_document`, `refetch_document`, `list_documents`, `get_document`,
+`list_versions`, `get_version`, `update_version`, `list_provisions`, `get_text`, `search`,
+`create_evidence`, `get_evidence`, `verify_evidence`, `list_evidence`, `get_job`,
+`version_references`, `referenced_by`, `reference_problems`, `defined_terms`,
+`dated_statements`.
+
+[`deploy/opa/authz.rego`](deploy/opa/authz.rego) is an example: service accounts (automation
+and AI agents) may read but not change documents, never act as administrators, and never see
+the `hr-confidential` group. To try it, run `docker compose --profile opa up -d` and set
+`OPENEPI_OPA_URL=http://opa:8181` in `.env`. Then replace the example with your own policy.
+`OPENEPI_OPA_TOKEN` is sent as a bearer token if your OPA requires one.
+
 Evidence pins exact words to an exact place in an exact version. Cite by quote (typography
 such as curly quotes, dashes and line breaks is ignored, but the words must occur exactly
 once) or by character span, then verify at any time:
