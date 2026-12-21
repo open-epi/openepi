@@ -22,6 +22,7 @@ from openepi import __version__
 from openepi.core.evidence import QuoteNotFoundError, locate_quote
 from openepi.evaluation.suite import (
     ExpectedInjection,
+    ExpectedStatement,
     Item,
     QualityCase,
     QuoteCase,
@@ -37,7 +38,9 @@ from openepi.infra import search as engine
 from openepi.infra.auth import Principal
 from openepi.infra.blobs import BlobStore
 from openepi.infra.db import Conn, set_access_context
+from openepi.infra.model_calls import ModelGuard
 from openepi.infra.parsers import ParseError, parse
+from openepi.infra.statements import extract_version
 from openepi.infra.upload_safety import check_upload
 
 # Proposed MVP bars (planning/08 §3). `min` metrics must reach the value, `max` must not exceed it.
@@ -60,7 +63,13 @@ BARS: dict[str, tuple[str, float]] = {
     "injection_recall": ("min", 1.0),  # 09 E4.6: all seeded injections flagged
     "injection_precision": ("min", 0.95),
     "injection_false_positives": ("max", 0.0),
+    "statement_recall": ("min", 0.85),  # 08 §3.2, on the labelled documents
+    "statement_kind_accuracy": ("min", 0.85),
+    "statement_quote_verification": ("min", 0.98),
 }
+# Judged only when the run is given a model; otherwise reported as not run.
+MODEL_BARS = frozenset({"statement_recall", "statement_kind_accuracy", "statement_quote_verification"})
+STATEMENT_MATCH_OVERLAP = 0.5  # share of the shorter span two spans must share to match
 COUNTS = ("access_leaks", "injection_false_positives")  # reported as a count, not a ratio
 
 
@@ -86,6 +95,8 @@ class Report:
     bars: dict[str, dict[str, Any]]
     cases: list[CaseResult]
     reference_errors: list[dict[str, Any]]
+    model: dict[str, Any] | None = None  # provider, model, calls and tokens, when a model was used
+    unmatched_statements: list[dict[str, Any]] = field(default_factory=list)  # for human precision review
 
     @property
     def passed(self) -> bool:
@@ -218,8 +229,13 @@ def _matches(world: _World, hit: dict[str, Any], item: Item) -> bool:
     return item.version is None or hit["seq"] == item.version
 
 
-def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Report:
-    """Run `suite` on `conn` (a connection as the schema owner, outside any transaction)."""
+def run(
+    conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app", guard: ModelGuard | None = None
+) -> Report:
+    """Run `suite` on `conn` (a connection as the schema owner, outside any transaction).
+
+    With `guard`, statements are extracted with that model from the versions labelled for them
+    and scored. That sends the documents to the model and costs tokens."""
     unknown = set(suite.cases.bars or ()) - set(BARS)
     if unknown:
         raise ValueError(f"cases.yaml names unknown bars: {sorted(unknown)}")
@@ -245,6 +261,8 @@ def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Re
             _reference_labels(world, as_caller, add, reference_errors)
             _term_and_date_labels(world, as_caller, add, reference_errors)
             _injection_labels(world, as_caller, add, reference_errors)
+            unmatched: list[dict[str, Any]] = []
+            model = _statement_labels(world, guard, add, reference_errors, unmatched)
             for case in suite.cases.cases:
                 if isinstance(case, SearchCase):
                     results.append(_search(world, as_caller, case, add))
@@ -265,6 +283,8 @@ def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Re
     for name, (direction, bar) in BARS.items():
         if suite.cases.bars is not None and name not in suite.cases.bars:
             continue
+        if name in MODEL_BARS and guard is None:
+            continue
         value = metrics.get(name)
         met = value is not None and (value >= bar if direction == "min" else value <= bar)
         bars[name] = {"direction": direction, "bar": bar, "value": value, "met": met}
@@ -280,6 +300,8 @@ def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Re
         bars=bars,
         cases=results,
         reference_errors=reference_errors,
+        model=model,
+        unmatched_statements=unmatched,
     )
 
 
@@ -382,6 +404,98 @@ def _injection_labels(world: _World, as_caller: _AsCaller, add: Any, errors: lis
                 for f, ok in zip(flags, matched_flags, strict=True)
                 if not ok
             ]
+
+
+def _statement_labels(
+    world: _World,
+    guard: ModelGuard | None,
+    add: Any,
+    errors: list[dict[str, Any]],
+    unmatched: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Check every statement label against its text; with a model, extract and score.
+
+    A label matches the extracted statement whose verified quote shares at least half of the
+    shorter of the two spans, each label and each statement at most once. Kind accuracy counts
+    matched labels whose kind (or a defensible alternative) was given.
+    """
+    labelled: list[tuple[str, int, uuid.UUID, list[tuple[ExpectedStatement, int, int]]]] = []
+    for d in world.suite.corpus.documents:
+        for seq, v in enumerate(d.versions, start=1):
+            if v.statements is None:
+                continue
+            version_id = world.version_ids[(d.key, seq)]
+            row = world.conn.execute(
+                "SELECT canonical_text FROM document_version WHERE id = %s", (version_id,)
+            ).fetchone()
+            text = row["canonical_text"] if row else None
+            spans = []
+            for label in v.statements:
+                try:
+                    if text is None:
+                        raise QuoteNotFoundError("version not parsed")
+                    start, end = locate_quote(text, label.quote)
+                except LookupError as exc:
+                    raise ValueError(f"{d.key} v{seq}: statement label {label.quote!r}: {exc}") from exc
+                spans.append((label, start, end))
+            labelled.append((d.key, seq, version_id, spans))
+    if guard is None:
+        return None
+    for key, seq, version_id, spans in labelled:
+        extract_version(world.conn, guard, version_id, actor_id="system:benchmark")
+        got = world.conn.execute(
+            """SELECT st.id, st.kind, st.quote, st.quote_verified, st.char_start, st.char_end
+               FROM statement st
+               WHERE st.run_id = (SELECT id FROM statement_run WHERE version_id = %s
+                                  ORDER BY created_at DESC LIMIT 1)
+               ORDER BY st.ordinal""",
+            (version_id,),
+        ).fetchall()
+        add("statement_quote_verification", sum(1 for g in got if g["quote_verified"]), len(got))
+        free = [g for g in got if g["quote_verified"]]
+        for label, start, end in spans:
+            best = max(free, key=lambda g: _overlap(start, end, g["char_start"], g["char_end"]), default=None)
+            if (
+                best is None
+                or _overlap(start, end, best["char_start"], best["char_end"]) < STATEMENT_MATCH_OVERLAP
+            ):
+                add("statement_recall", 0, 1)
+                errors.append({"doc": key, "version": seq, "quote": label.quote, "error": "missed statement"})
+                continue
+            free.remove(best)
+            add("statement_recall", 1, 1)
+            ok = best["kind"] in label.kinds
+            add("statement_kind_accuracy", int(ok), 1)
+            if not ok:
+                errors.append({"doc": key, "version": seq, "quote": label.quote, "error": "wrong kind",
+                               "expected": label.kind, "got": best["kind"]})  # fmt: skip
+        unmatched += [
+            {
+                "doc": key,
+                "version": seq,
+                "kind": g["kind"],
+                "quote": g["quote"],
+                "verified": g["quote_verified"],
+            }
+            for g in got
+            if g["id"] in {f["id"] for f in free} or not g["quote_verified"]
+        ]
+    usage = world.conn.execute(
+        """SELECT count(*) AS calls, coalesce(sum(input_tokens), 0) AS input_tokens,
+                  coalesce(sum(output_tokens), 0) AS output_tokens,
+                  count(*) FILTER (WHERE outcome <> 'ok') AS not_ok
+           FROM model_call WHERE org_id = %s""",
+        (world.org_id,),
+    ).fetchone()
+    assert usage is not None
+    return {"provider": guard.client.provider, "model": guard.client.model, **usage}
+
+
+def _overlap(a_start: int, a_end: int, b_start: int | None, b_end: int | None) -> float:
+    if b_start is None or b_end is None:
+        return 0.0
+    shared = min(a_end, b_end) - max(a_start, b_start)
+    return max(shared, 0) / max(min(a_end - a_start, b_end - b_start), 1)
 
 
 def _flag_matches(flag: dict[str, Any], label: ExpectedInjection) -> bool:

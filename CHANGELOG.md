@@ -144,6 +144,10 @@ All notable changes to this project are documented here. The format follows
   inside its own provision; unverified statements are kept but hidden by default.
   `GET /v1/document-versions/{id}/statements` returns the latest run with its counts.
   `OPENEPI_STATEMENTS_ON_PARSE` extracts after every parse.
+- Statement benchmark labels (08 §3.2): 31 hand-written statements in five SYN-MUNI documents,
+  checked against their text on every run. `python -m openepi.evaluation --with-model` extracts
+  with the configured model and scores statement recall, kind accuracy and quote verification,
+  and lists unmatched statements for human precision review.
 
 ### Fixed
 
