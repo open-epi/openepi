@@ -113,6 +113,11 @@ All notable changes to this project are documented here. The format follows
   `OPENEPI_EMBEDDINGS_EXTRA_HEADERS`. An optional `aws` extra (boto3) enables AWS SigV4 for
   Bedrock; the Docker image takes it with `OPENEPI_EXTRAS=aws`. `openepi llm show` lists header
   names, never values.
+- Optional Open Policy Agent (D-25, ADR 0011): with `OPENEPI_OPA_URL` set, every
+  authenticated API request also asks OPA, which can refuse it or narrow the caller's roles and
+  access groups (row-level security follows), never widen them. It fails closed (503) if OPA is
+  unavailable. Includes an example policy in `deploy/opa` with OPA tests, and a Docker Compose
+  `opa` profile.
 - Defined-term quality check (backlog E7.1): `GET /v1/quality/terms` lists capitalised
   defined terms a version uses ("the Employee") but neither defines nor gets from a document it
   cites, with where they are defined. The benchmark labels these findings (cases T01 and T02),

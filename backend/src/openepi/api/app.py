@@ -77,6 +77,8 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
             response.headers.setdefault(name, value)
         return response
 
+    app.state.opa = settings.opa_client()  # None: OpenEPI decides access by itself
+
     v1 = APIRouter(prefix="/v1")
 
     @v1.get("/health", response_model=Health, tags=["system"])
