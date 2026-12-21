@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from openepi.api.deps import CurrentPrincipal, DbConn, require_role
 from openepi.core.provenance import ActorType
 from openepi.core.statements import StatementKind
-from openepi.infra import audit, jobs
+from openepi.infra import audit, jobs, matching
 from openepi.infra import documents as docs
 from openepi.infra import statements as store
 from openepi.infra.audit import Actor, AuditEvent
@@ -140,3 +140,57 @@ def version_statements(
         return {"run": None, "statements": []}
     rows = store.list_statements(conn, principal, run["id"], include_unverified=include_unverified, kind=kind)
     return {"run": run, "statements": rows}
+
+
+class ProvisionChange(BaseModel):
+    provision_id: UUID
+    path: str
+    heading: str
+    status: Literal["same_as_previous", "changed_from", "added"]
+    previous_provision_id: UUID | None
+    previous_path: str | None
+    similarity: float | None = Field(description="Text similarity to the previous provision, 0 to 1")
+
+
+class RemovedProvision(BaseModel):
+    provision_id: UUID
+    path: str
+    heading: str
+
+
+class StatementChange(BaseModel):
+    statement_id: UUID
+    kind: StatementKind
+    quote: str
+    status: Literal["same_as_previous", "changed_from", "added"]
+    previous_statement_id: UUID | None
+    similarity: float | None
+
+
+class RemovedStatement(BaseModel):
+    statement_id: UUID
+    kind: StatementKind
+    quote: str
+
+
+class Comparison(BaseModel):
+    version_id: UUID
+    previous_version_id: UUID | None = Field(description="Null for a document's first version")
+    rule: str = Field(description="The documented matching rule (deterministic, no model)")
+    provisions: list[ProvisionChange]
+    removed_provisions: list[RemovedProvision]
+    statements: list[StatementChange] = Field(
+        description="Statements of this version's latest extraction run, linked when the run was stored"
+    )
+    removed_statements: list[RemovedStatement]
+
+
+@router.get("/document-versions/{version_id}/changes", response_model=Comparison)
+def version_changes(version_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> dict[str, Any]:
+    """What this version keeps, changes, adds and removes compared with the previous version of
+    the same document: provisions and, once extracted, statements. Reviews never carry over
+    automatically."""
+    result = matching.compare(conn, principal, version_id)
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "version not found")
+    return result

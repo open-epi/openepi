@@ -32,6 +32,7 @@ TABLES = (
     "injection_flag",
     "statement_run",
     "statement",
+    "statement_link",
 )
 
 

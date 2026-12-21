@@ -62,7 +62,7 @@ def test_extraction_stores_verified_and_unverified_statements(world: World) -> N
     )  # type: ignore[arg-type]
     assert summary | {"run_id": None} == {
         "run_id": None, "status": "complete", "batches": 1, "failed_batches": 0,
-        "statements": 2, "verified": 1, "dropped": 1,
+        "statements": 2, "verified": 1, "dropped": 1, "linked_to_previous": 0,
     }  # fmt: skip
     sent = llm.calls[0]["messages"][0].content
     assert "Records must be kept for seven years." in sent and f'ref="{ref}"' in sent
