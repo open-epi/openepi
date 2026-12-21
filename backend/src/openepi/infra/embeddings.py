@@ -14,8 +14,8 @@ import json
 import math
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from openepi import __version__
@@ -37,6 +37,10 @@ class EmbeddingConfig:
     batch_size: int = 32
     timeout_seconds: float = 60.0
     send_dimensions: bool = False  # ask the server for `dimensions`-length vectors (OpenAI-style parameter)
+    extra_headers: Mapping[str, str] = field(default_factory=dict)  # e.g. an AI gateway's key; may be secret
+
+    def __repr__(self) -> str:  # never print keys or header values
+        return f"EmbeddingConfig(base_url={self.base_url!r}, model={self.model!r})"
 
 
 class EmbeddingClient:
@@ -71,6 +75,7 @@ class EmbeddingClient:
         }
         if self.config.api_key:
             headers["Authorization"] = f"Bearer {self.config.api_key}"
+        headers.update(self.config.extra_headers)
         url = self.config.base_url.rstrip("/") + "/embeddings"
         if not url.startswith(("http://", "https://")):
             raise EmbeddingError("the embeddings URL must start with http:// or https://")

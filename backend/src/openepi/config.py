@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -58,6 +60,10 @@ class Settings(BaseSettings):
     )
     embeddings_model: str = "qwen3-embedding:0.6b"
     embeddings_api_key: SecretStr | None = None
+    embeddings_extra_headers: SecretStr | None = Field(
+        default=None,
+        description="JSON object of headers sent with every embeddings request (e.g. a gateway key).",
+    )
     embeddings_dimensions: Literal[1024] = 1024  # fixed by the database schema (migration 0005)
     embeddings_query_instruction: str = (
         "Instruct: Given a question about an organization's policies, retrieve the policy passages "
@@ -86,13 +92,27 @@ class Settings(BaseSettings):
                 batch_size=self.embeddings_batch_size,
                 timeout_seconds=self.embeddings_timeout_seconds,
                 send_dimensions=self.embeddings_send_dimensions,
+                extra_headers=_parse_headers(
+                    self.embeddings_extra_headers, "OPENEPI_EMBEDDINGS_EXTRA_HEADERS"
+                ),
             )
         )
 
-    llm_provider: Literal["anthropic", "openai", "gemini", "openai_compatible", "none"] = Field(
+    llm_provider: Literal[
+        "anthropic",
+        "bedrock",
+        "foundry",
+        "openai",
+        "gemini",
+        "bedrock_openai",
+        "foundry_openai",
+        "openai_compatible",
+        "none",
+    ] = Field(
         default="anthropic",
-        description="Who generates text: Claude (default), OpenAI, Google Gemini, any OpenAI-compatible "
-        "server such as a local Ollama or vLLM, or none. Prompts include document text.",
+        description="Who generates text: Claude from Anthropic (default), Amazon Bedrock or Microsoft "
+        "Foundry; OpenAI; Google Gemini; other models on Bedrock or Foundry; any OpenAI-compatible "
+        "server such as an AI gateway or a local Ollama or vLLM; or none. Prompts include document text.",
     )
     llm_model: str | None = Field(
         default=None, description="Model id. Default for anthropic: claude-opus-5-5; required otherwise."
@@ -117,6 +137,24 @@ class Settings(BaseSettings):
         default=None,
         description="OpenAI-compatible only: name of the output limit field (default per provider).",
     )
+    llm_aws_region: str | None = Field(
+        default=None,
+        pattern=r"^$|^[a-z]{2}(-[a-z]+)+-\d$",
+        description="bedrock and bedrock_openai: AWS region, e.g. us-east-1 (bedrock also reads AWS_REGION).",
+    )
+    llm_azure_resource: str | None = Field(
+        default=None,
+        pattern=r"^$|^[A-Za-z0-9][A-Za-z0-9-]{0,62}$",
+        description="foundry and foundry_openai: the Foundry resource name (the first label of its host).",
+    )
+    llm_extra_headers: SecretStr | None = Field(
+        default=None,
+        description="JSON object of headers sent with every model request, e.g. an AI gateway's key: "
+        '{"apikey": "..."} (Kong) or {"x-portkey-api-key": "..."}. Treated as a secret.',
+    )
+
+    def llm_headers(self) -> dict[str, str]:
+        return _parse_headers(self.llm_extra_headers, "OPENEPI_LLM_EXTRA_HEADERS")
 
     def llm_config(self) -> LLMConfig | None:
         """The resolved model configuration, or None when text generation is off."""
@@ -128,9 +166,13 @@ class Settings(BaseSettings):
         model = self.llm_model or preset_model
         if not model:
             raise ValueError(f"OPENEPI_LLM_MODEL is required for provider {self.llm_provider!r}")
-        base_url = self.llm_base_url or preset_url
-        if self.llm_provider != "anthropic" and not base_url:
+        base_url = self.llm_base_url or None
+        if base_url is None and preset_url is not None:
+            base_url = preset_url.format(region=self._llm_region(), resource=self._llm_resource())
+        if self.llm_provider == "openai_compatible" and not base_url:
             raise ValueError("OPENEPI_LLM_BASE_URL is required for provider 'openai_compatible'")
+        if self.llm_provider == "foundry" and not base_url and not self.llm_azure_resource:
+            raise ValueError("OPENEPI_LLM_AZURE_RESOURCE (or OPENEPI_LLM_BASE_URL) is required for 'foundry'")
         return LLMConfig(
             provider=self.llm_provider,
             model=model,
@@ -141,7 +183,20 @@ class Settings(BaseSettings):
             effort=self.llm_effort,
             refusal_fallbacks=self.llm_refusal_fallbacks,
             token_field=self.llm_token_field or preset_field,
+            aws_region=self.llm_aws_region or None,
+            azure_resource=self.llm_azure_resource or None,
+            extra_headers=self.llm_headers(),
         )
+
+    def _llm_region(self) -> str:
+        if "{region}" in (_LLM_PRESETS[self.llm_provider][0] or "") and not self.llm_aws_region:
+            raise ValueError(f"OPENEPI_LLM_AWS_REGION is required for provider {self.llm_provider!r}")
+        return self.llm_aws_region or ""
+
+    def _llm_resource(self) -> str:
+        if "{resource}" in (_LLM_PRESETS[self.llm_provider][0] or "") and not self.llm_azure_resource:
+            raise ValueError(f"OPENEPI_LLM_AZURE_RESOURCE is required for provider {self.llm_provider!r}")
+        return self.llm_azure_resource or ""
 
     def llm_client(self) -> LLMClient | None:
         from openepi.infra.llm import build_client
@@ -166,9 +221,37 @@ class Settings(BaseSettings):
         return value
 
 
+_HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}")
+_RESERVED_HEADERS = frozenset({"host", "content-type", "content-length", "transfer-encoding", "connection"})
+
+
+def _parse_headers(secret: SecretStr | None, setting: str) -> dict[str, str]:
+    """Validated extra request headers. Error messages name headers but never echo values."""
+    if secret is None or not secret.get_secret_value().strip():
+        return {}
+    try:
+        value = json.loads(secret.get_secret_value())
+    except json.JSONDecodeError:
+        raise ValueError(f"{setting} must be a JSON object") from None
+    if not isinstance(value, dict):
+        raise ValueError(f"{setting} must be a JSON object")
+    headers: dict[str, str] = {}
+    for name, text in value.items():
+        if not isinstance(text, str) or not _HEADER_NAME.fullmatch(name) or any(c in text for c in "\r\n\0"):
+            raise ValueError(f"{setting}: header {name!r} needs a valid name and a text value")
+        if name.lower() in _RESERVED_HEADERS:
+            raise ValueError(f"{setting}: header {name!r} is set by OpenEPI")
+        headers[name] = text
+    return headers
+
+
 # provider -> (default endpoint, default model, output limit field)
 _LLM_PRESETS: dict[str, tuple[str | None, str | None, Literal["max_tokens", "max_completion_tokens"]]] = {
     "anthropic": (None, "claude-opus-5-5", "max_tokens"),
+    "bedrock": (None, "anthropic.claude-opus-5-5", "max_tokens"),  # the SDK derives the URL from the region
+    "foundry": (None, "claude-opus-5-5", "max_tokens"),  # model = the deployment name
+    "bedrock_openai": ("https://bedrock-mantle.{region}.api.aws/v1", None, "max_tokens"),
+    "foundry_openai": ("https://{resource}.openai.azure.com/openai/v1", None, "max_completion_tokens"),
     "openai": ("https://api.openai.com/v1", None, "max_completion_tokens"),
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", None, "max_tokens"),
     "openai_compatible": (None, None, "max_tokens"),

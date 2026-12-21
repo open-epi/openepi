@@ -4,10 +4,13 @@
 
 Two adapters sit behind one small interface (`LLMClient`):
 
-* `AnthropicLLM` calls Claude through Anthropic's official Python SDK (the default provider).
+* `AnthropicLLM` calls Claude through Anthropic's official Python SDK: directly (the default
+  provider), on Amazon Bedrock, on Microsoft Foundry, or through an AI gateway that speaks the
+  Anthropic Messages API.
 * `OpenAICompatibleLLM` calls any `/chat/completions` endpoint: OpenAI, Google Gemini's
-  OpenAI-compatible endpoint, AI gateways, and local model servers (Ollama, vLLM, llama.cpp,
-  LM Studio).
+  OpenAI-compatible endpoint, the OpenAI-compatible endpoints of Bedrock and Foundry, AI
+  gateways (LiteLLM, Kong, Portkey and others), and local model servers (Ollama, vLLM,
+  llama.cpp, LM Studio).
 
 Prompts and completions are never logged here. Every `Completion` names the provider and the
 model that produced it, so callers can record both with whatever they derive from it.
@@ -19,15 +22,27 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
 
 from openepi import __version__
 
-if TYPE_CHECKING:
-    import anthropic
-
-Provider = Literal["anthropic", "openai", "gemini", "openai_compatible"]
+Provider = Literal[
+    "anthropic",
+    "bedrock",
+    "foundry",
+    "openai",
+    "gemini",
+    "bedrock_openai",
+    "foundry_openai",
+    "openai_compatible",
+]
+# Providers served by the Anthropic Messages API, and how operators know them.
+CLAUDE_PROVIDERS: dict[str, str] = {
+    "anthropic": "Anthropic",
+    "bedrock": "Amazon Bedrock",
+    "foundry": "Microsoft Foundry",
+}
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 TokenField = Literal["max_tokens", "max_completion_tokens"]
 
@@ -37,6 +52,10 @@ _FALLBACK_MODELS = frozenset(
 )
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+_NEEDS_AWS_EXTRA = (
+    "Amazon Bedrock with AWS credentials needs the optional `aws` extra (boto3); "
+    "or set an Amazon Bedrock API key"
+)
 
 
 class LLMError(Exception):
@@ -73,6 +92,13 @@ class LLMConfig:
     effort: Effort = "high"  # Claude only
     refusal_fallbacks: bool = True  # Claude only
     token_field: TokenField = "max_tokens"  # noqa: S105 - a field name; OpenAI-compatible only
+    aws_region: str | None = None  # bedrock only
+    azure_resource: str | None = None  # foundry only
+    # Sent with every request, e.g. a gateway's own key or routing headers. Values may be secrets.
+    extra_headers: Mapping[str, str] = field(default_factory=dict)
+
+    def __repr__(self) -> str:  # never print keys or header values
+        return f"LLMConfig(provider={self.provider!r}, model={self.model!r}, base_url={self.base_url!r})"
 
 
 class LLMClient(Protocol):
@@ -108,7 +134,7 @@ def complete_json(
 
 
 def build_client(config: LLMConfig) -> LLMClient:
-    if config.provider == "anthropic":
+    if config.provider in CLAUDE_PROVIDERS:
         return AnthropicLLM(config)
     return OpenAICompatibleLLM(config)
 
@@ -116,28 +142,66 @@ def build_client(config: LLMConfig) -> LLMClient:
 class AnthropicLLM:
     """Claude through the official `anthropic` SDK.
 
-    Credentials: `config.api_key` when set; otherwise the SDK's own resolution
-    (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or a profile from `ant auth login`).
-    """
+    Credentials, when `config.api_key` is unset:
 
-    provider = "anthropic"
+    * anthropic: the SDK's own lookup (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or a profile from
+      `ant auth login`). Through a gateway that authenticates with `extra_headers` instead, no
+      Authorization header is sent.
+    * bedrock: AWS_BEARER_TOKEN_BEDROCK, else AWS SigV4 from the standard AWS credential chain
+      (needs the `aws` extra, which installs boto3).
+    * foundry: ANTHROPIC_FOUNDRY_API_KEY.
+    """
 
     def __init__(self, config: LLMConfig) -> None:
         import anthropic
 
         self.config = config
+        self.provider: str = config.provider
         self.model = config.model
         self._anthropic = anthropic
-        self._client: anthropic.Anthropic = anthropic.Anthropic(
+        self._label = CLAUDE_PROVIDERS[config.provider]
+        headers: dict[str, Any] = dict(config.extra_headers)
+        common: dict[str, Any] = {"timeout": config.timeout_seconds, "max_retries": 2}
+        try:
+            self._client: Any = self._build(anthropic, config, headers, common)
+        except ImportError as exc:
+            raise LLMError(_NEEDS_AWS_EXTRA) from exc
+        except anthropic.AnthropicError as exc:
+            raise LLMError(f"{self._label} is not configured: {exc}") from exc
+
+    @staticmethod
+    def _build(anthropic: Any, config: LLMConfig, headers: dict[str, Any], common: dict[str, Any]) -> Any:
+        if config.provider == "bedrock":
+            return anthropic.AnthropicBedrockMantle(
+                aws_region=config.aws_region,
+                api_key=config.api_key,
+                base_url=config.base_url,
+                default_headers=headers or None,
+                **common,
+            )
+        if config.provider == "foundry":
+            return anthropic.AnthropicFoundry(
+                resource=None if config.base_url else config.azure_resource,
+                api_key=config.api_key,
+                base_url=config.base_url,
+                default_headers=headers or None,
+                **common,
+            )
+        if config.api_key is None and config.base_url and headers:
+            headers["Authorization"] = anthropic.Omit()  # the gateway authenticates by its own header
+        return anthropic.Anthropic(
             api_key=config.api_key,
             base_url=config.base_url,
-            timeout=config.timeout_seconds,
-            max_retries=2,
+            default_headers=headers or None,
+            **common,
         )
 
     @property
     def uses_refusal_fallbacks(self) -> bool:
-        return self.config.refusal_fallbacks and self.model in _FALLBACK_MODELS
+        # Server-side fallbacks are a Claude API feature; Bedrock and Foundry do not offer them.
+        return (
+            self.provider == "anthropic" and self.config.refusal_fallbacks and self.model in _FALLBACK_MODELS
+        )
 
     def complete(
         self,
@@ -167,17 +231,19 @@ class AnthropicLLM:
             else:
                 response = self._client.messages.create(**request)
         except errors.AuthenticationError as exc:
-            raise LLMError("Anthropic rejected the credentials") from exc
+            raise LLMError(f"{self._label} rejected the credentials") from exc
         except errors.PermissionDeniedError as exc:
-            raise LLMError("the Anthropic credentials may not use this model or feature") from exc
+            raise LLMError(f"the {self._label} credentials may not use this model or feature") from exc
         except errors.NotFoundError as exc:
-            raise LLMError(f"Anthropic does not know model {self.model!r}") from exc
+            raise LLMError(f"{self._label} does not know model {self.model!r}") from exc
         except errors.RateLimitError as exc:
-            raise LLMError("Anthropic rate limit reached; try again later") from exc
+            raise LLMError(f"{self._label} rate limit reached; try again later") from exc
         except errors.APIStatusError as exc:
-            raise LLMError(f"Anthropic answered {exc.status_code}") from exc
+            raise LLMError(f"{self._label} answered {exc.status_code}") from exc
+        except ImportError as exc:  # SigV4 signing imports boto3 on first use
+            raise LLMError(_NEEDS_AWS_EXTRA) from exc
         except errors.APIConnectionError as exc:
-            raise LLMError("Anthropic could not be reached") from exc
+            raise LLMError(f"{self._label} could not be reached") from exc
         return self._completion(response)
 
     def _completion(self, response: Any) -> Completion:
@@ -238,6 +304,7 @@ class OpenAICompatibleLLM:
         }
         if self.config.api_key:
             headers["Authorization"] = f"Bearer {self.config.api_key}"
+        headers.update(self.config.extra_headers)
         url = str(self.config.base_url).rstrip("/") + "/chat/completions"
         data = json.dumps(body).encode()
         request = urllib.request.Request(url, data=data, headers=headers, method="POST")  # noqa: S310 - checked
