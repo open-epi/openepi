@@ -213,6 +213,38 @@ application's queries and by Postgres row-level security. The API runs as a data
 filter still returns only what the caller may see. If your database login for the API is
 already such a role, set `OPENEPI_DB_APP_ROLE=` (empty) to skip the switch.
 
+### Guardrails for model calls
+
+No feature sends document text to a model yet. When they do, every call goes through the same
+guardrails ([ADR 0012](docs/adr/0012-model-call-guardrails.md)):
+
+- **Which models may read a source.** Each source has `model_use`: `any`, `self_hosted` or
+  `none`. Every provider counts as external, except an `openai_compatible` endpoint you declare
+  with `OPENEPI_LLM_SELF_HOSTED=true` (for example a local Ollama or vLLM). If any source in a
+  request does not allow the configured model, nothing is sent. New sources get
+  `OPENEPI_SOURCE_MODEL_USE_DEFAULT`; administrators change a source with:
+
+  ```sh
+  curl -s -X PATCH "localhost:8080/v1/sources/$SOURCE" -H "$AUTH" \
+       -H 'content-type: application/json' -d '{"model_use": "self_hosted"}'
+  ```
+
+- **Budgets.** `OPENEPI_LLM_MONTHLY_TOKEN_BUDGET` and `OPENEPI_LLM_MONTHLY_COST_BUDGET` limit each
+  organization per calendar month (UTC). Cost estimates use the prices you set in
+  `OPENEPI_LLM_PRICE_INPUT_PER_MTOK` and `OPENEPI_LLM_PRICE_OUTPUT_PER_MTOK`.
+- **Prompts as data boundaries.** Prompts are registered in code with a version and a hash.
+  Document text goes into data blocks with a random tag, and the model is told that nothing
+  inside them is an instruction. Answers must match the prompt's JSON schema, with one repair.
+- **A log without text.** Administrators see each call, and each call the guardrails refused,
+  with its prompt, model, sources, record ids, tokens, cost and outcome. Never the text:
+
+  ```sh
+  curl -s "localhost:8080/v1/model-calls?limit=20" -H "$AUTH"
+  curl -s "localhost:8080/v1/model-usage" -H "$AUTH"
+  ```
+
+`openepi llm show` prints whether the configured model counts as external, and the budgets.
+
 ### Using Open Policy Agent (optional)
 
 OpenEPI works with or without [Open Policy Agent](https://www.openpolicyagent.org/) (OPA).
@@ -251,7 +283,8 @@ Actions are the API operation names: `me`, `create_source`, `list_sources`, `get
 `list_versions`, `get_version`, `update_version`, `list_provisions`, `get_text`, `search`,
 `create_evidence`, `get_evidence`, `verify_evidence`, `list_evidence`, `get_job`,
 `version_references`, `referenced_by`, `reference_problems`, `defined_terms`,
-`dated_statements`, `term_problems`, `version_injection_flags`, `injection_problems`.
+`dated_statements`, `term_problems`, `version_injection_flags`, `injection_problems`,
+`update_source`, `list_model_calls`, `model_usage`.
 
 [`deploy/opa/authz.rego`](deploy/opa/authz.rego) is an example: service accounts (automation
 and AI agents) may read but not change documents, never act as administrators, and never see

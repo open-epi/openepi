@@ -64,6 +64,7 @@ def create_source(
     access_groups: list[str],
     owner: str | None = None,
     description: str | None = None,
+    model_use: str = "any",
 ) -> dict[str, Any]:
     groups = conn.execute(
         "SELECT id, slug FROM access_group WHERE org_id = %s AND slug = ANY(%s)", (p.org_id, access_groups)
@@ -73,11 +74,11 @@ def create_source(
         raise NotFoundError(f"unknown access groups: {', '.join(sorted(missing))}")
     with conn.transaction():
         row = conn.execute(
-            """INSERT INTO source (org_id, name, kind, owner, description, created_by)
-               VALUES (%s, %s, %s, %s, %s, %s)
+            """INSERT INTO source (org_id, name, kind, owner, description, model_use, created_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)
                ON CONFLICT (org_id, name) DO NOTHING
                RETURNING id""",
-            (p.org_id, name, kind, owner, description, p.id),
+            (p.org_id, name, kind, owner, description, model_use, p.id),
         ).fetchone()
         if row is None:
             raise ConflictError(f"a source named {name!r} already exists")
@@ -93,7 +94,7 @@ def create_source(
                 "source.created",
                 "source",
                 str(row["id"]),
-                data={"name": name, "access_groups": access_groups},
+                data={"name": name, "access_groups": access_groups, "model_use": model_use},
             ),
         )
     source = get_source(conn, p, row["id"])
@@ -102,7 +103,7 @@ def create_source(
 
 
 _SOURCE_SELECT = f"""
-    SELECT s.id, s.name, s.kind, s.owner, s.description, s.created_at,
+    SELECT s.id, s.name, s.kind, s.owner, s.description, s.model_use, s.created_at,
            coalesce(array_agg(ag.slug ORDER BY ag.slug) FILTER (WHERE ag.slug IS NOT NULL), '{{}}')
                AS access_groups
     FROM source s
@@ -119,6 +120,30 @@ def get_source(conn: Conn, p: Principal, source_id: UUID) -> dict[str, Any] | No
     return conn.execute(
         _SOURCE_SELECT + " AND s.id = %(id)s GROUP BY s.id", _scope(p, id=source_id)
     ).fetchone()
+
+
+def set_model_use(conn: Conn, p: Principal, source_id: UUID, model_use: str) -> dict[str, Any] | None:
+    """Change which models may read a source's text. Administrators only (checked by the caller)."""
+    with conn.transaction():
+        row = conn.execute(
+            "SELECT model_use FROM source WHERE id = %s AND org_id = %s FOR UPDATE", (source_id, p.org_id)
+        ).fetchone()
+        if row is None:
+            return None
+        if row["model_use"] != model_use:
+            conn.execute("UPDATE source SET model_use = %s WHERE id = %s", (model_use, source_id))
+            audit.record(
+                conn,
+                p.org_id,
+                _actor(p),
+                AuditEvent(
+                    "source.model_use_changed",
+                    "source",
+                    str(source_id),
+                    data={"from": row["model_use"], "to": model_use},
+                ),
+            )
+    return get_source(conn, p, source_id)
 
 
 # ------------------------------------------------------------------ ingestion

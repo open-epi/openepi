@@ -30,6 +30,7 @@ from openepi.infra.fetch import FetchError, check_url
 from openepi.infra.upload_safety import UnsafeUploadError, check_upload
 
 router = APIRouter(prefix="/v1", tags=["documents"])
+ModelUse = Literal["any", "self_hosted", "none"]
 MAX_TEXT_SLICE = 200_000
 
 Admin = Annotated[Principal, Depends(require_role("admin"))]
@@ -42,6 +43,16 @@ class SourceIn(BaseModel):
     access_groups: list[str] = Field(default_factory=list, description="Slugs of the groups that may read it")
     owner: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
+    model_use: ModelUse | None = Field(
+        default=None,
+        description="Which models may read this source's text: any configured model, only a self-hosted "
+        "one, or none. Default: the install's OPENEPI_SOURCE_MODEL_USE_DEFAULT.",
+    )
+
+
+class SourceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model_use: ModelUse
 
 
 class Source(BaseModel):
@@ -51,6 +62,7 @@ class Source(BaseModel):
     owner: str | None
     description: str | None
     access_groups: list[str]
+    model_use: ModelUse
     created_at: datetime
 
 
@@ -140,10 +152,11 @@ def _found[T](value: T | None) -> T:
 
 
 @router.post("/sources", status_code=status.HTTP_201_CREATED, response_model=Source)
-def create_source(body: SourceIn, conn: DbConn, principal: Admin) -> dict[str, Any]:
+def create_source(body: SourceIn, request: Request, conn: DbConn, principal: Admin) -> dict[str, Any]:
+    model_use = body.model_use or request.app.state.settings.source_model_use_default
     try:
         return store.create_source(
-            conn, principal, body.name, body.kind, body.access_groups, body.owner, body.description
+            conn, principal, body.name, body.kind, body.access_groups, body.owner, body.description, model_use
         )
     except store.NotFoundError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
@@ -159,6 +172,12 @@ def list_sources(conn: DbConn, principal: CurrentPrincipal) -> list[dict[str, An
 @router.get("/sources/{source_id}", response_model=Source)
 def get_source(source_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> dict[str, Any]:
     return _found(store.get_source(conn, principal, source_id))
+
+
+@router.patch("/sources/{source_id}", response_model=Source)
+def update_source(source_id: UUID, body: SourceUpdate, conn: DbConn, principal: Admin) -> dict[str, Any]:
+    """Change which models may read the source's text. Takes effect for the next model call."""
+    return _found(store.set_model_use(conn, principal, source_id, body.model_use))
 
 
 @router.post(

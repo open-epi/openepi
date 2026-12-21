@@ -133,6 +133,13 @@ def _llm_command(args: argparse.Namespace, settings: Settings) -> int:
     print(f"provider: {config.provider}\nmodel:    {config.model}\nendpoint: {endpoint}")
     if config.extra_headers:  # names only: values may be secrets
         print(f"headers:  {', '.join(sorted(config.extra_headers))}")
+    if settings.llm_self_hosted:
+        print("reach:    self-hosted (OPENEPI_LLM_SELF_HOSTED)")
+    else:
+        print("reach:    external; text from sources limited to self-hosted models is never sent")
+    tokens = settings.llm_monthly_token_budget
+    cost = settings.llm_monthly_cost_budget
+    print(f"budget:   {tokens or 'no'} token limit, {cost or 'no'} spending limit per organization per month")
     if args.action == "show":
         return 0
     try:

@@ -27,8 +27,7 @@ Claude, OpenAI, Google Gemini, or a local model.
 ## Consequences
 - With the default provider, prompts that include policy text go to Anthropic once a key is
   configured. Installs that cannot send policies outside choose a local model or `none`.
-  Per-source rules that forbid external models are still to be built, before any feature
-  sends document text to a model.
+  Per-source rules that forbid external models are built by ADR 0012.
 - One more runtime dependency (the `anthropic` SDK and its small closure, all on the
   licence allow-list).
 - Evaluation still qualifies at least one locally runnable model per release (from ADR 0008).
