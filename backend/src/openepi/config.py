@@ -7,17 +7,19 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import Field, PostgresDsn, SecretStr
+from pydantic import Field, PostgresDsn, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 if TYPE_CHECKING:
     from openepi.infra.embeddings import EmbeddingClient
     from openepi.infra.fetch import FetchPolicy
     from openepi.infra.llm import LLMClient, LLMConfig
+    from openepi.infra.model_calls import ModelGuard
     from openepi.infra.opa import OPAClient
 
 
@@ -156,6 +158,76 @@ class Settings(BaseSettings):
 
     def llm_headers(self) -> dict[str, str]:
         return _parse_headers(self.llm_extra_headers, "OPENEPI_LLM_EXTRA_HEADERS")
+
+    llm_self_hosted: bool = Field(
+        default=False,
+        description="openai_compatible only: the endpoint runs on infrastructure you control, so sources "
+        "limited to self-hosted models may use it. Every other provider counts as external.",
+    )
+    source_model_use_default: Literal["any", "self_hosted", "none"] = Field(
+        default="any",
+        description="Which models a new source's text may go to, unless its creator says otherwise: any "
+        "configured model, only a self-hosted one, or none.",
+    )
+    llm_monthly_token_budget: int | None = Field(
+        default=None,
+        ge=1,
+        description="Input plus output tokens each organization may use per calendar month (UTC). "
+        "Unset: no token limit.",
+    )
+    llm_monthly_cost_budget: Decimal | None = Field(
+        default=None,
+        gt=0,
+        description="Estimated spend each organization may use per calendar month (UTC), in the currency "
+        "of the prices below. Needs both prices. Unset: no spending limit.",
+    )
+    llm_price_input_per_mtok: Decimal | None = Field(
+        default=None, ge=0, description="Price per million input tokens, for cost estimates."
+    )
+    llm_price_output_per_mtok: Decimal | None = Field(
+        default=None, ge=0, description="Price per million output tokens, for cost estimates."
+    )
+
+    @field_validator(
+        "llm_monthly_token_budget",
+        "llm_monthly_cost_budget",
+        "llm_price_input_per_mtok",
+        "llm_price_output_per_mtok",
+        mode="before",
+    )
+    @classmethod
+    def _empty_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @model_validator(mode="after")
+    def _check_model_guardrails(self) -> Settings:
+        if self.llm_self_hosted and self.llm_provider != "openai_compatible":
+            raise ValueError("OPENEPI_LLM_SELF_HOSTED applies only to provider 'openai_compatible'")
+        if self.llm_monthly_cost_budget is not None and (
+            self.llm_price_input_per_mtok is None or self.llm_price_output_per_mtok is None
+        ):
+            raise ValueError(
+                "OPENEPI_LLM_MONTHLY_COST_BUDGET needs OPENEPI_LLM_PRICE_INPUT_PER_MTOK and "
+                "OPENEPI_LLM_PRICE_OUTPUT_PER_MTOK"
+            )
+        return self
+
+    def model_guard(self) -> ModelGuard | None:
+        """The configured model behind its guardrails, or None when text generation is off."""
+        from openepi.infra.model_calls import Budget, ModelGuard, Prices
+
+        client = self.llm_client()
+        if client is None:
+            return None
+        prices = None
+        if self.llm_price_input_per_mtok is not None and self.llm_price_output_per_mtok is not None:
+            prices = Prices(self.llm_price_input_per_mtok, self.llm_price_output_per_mtok)
+        return ModelGuard(
+            client,
+            external=not self.llm_self_hosted,
+            budget=Budget(self.llm_monthly_token_budget, self.llm_monthly_cost_budget),
+            prices=prices,
+        )
 
     opa_url: str | None = Field(
         default=None,

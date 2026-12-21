@@ -371,3 +371,52 @@ def test_llm_show_prints_header_names_but_not_values(capsys: pytest.CaptureFixtu
     out = capsys.readouterr().out
     assert "anthropic.claude-opus-5-5" in out and "ca-central-1" in out and "x-gateway-key" in out
     assert "very-secret" not in out
+
+
+def test_only_an_openai_compatible_endpoint_can_be_declared_self_hosted() -> None:
+    with pytest.raises(ValueError, match="SELF_HOSTED"):
+        Settings(llm_provider="anthropic", llm_self_hosted=True)
+    s = Settings(
+        llm_provider="openai_compatible",
+        llm_base_url="http://ollama:11434/v1",
+        llm_model="m",
+        llm_self_hosted=True,
+    )
+    guard = s.model_guard()
+    assert guard is not None and guard.external is False
+    default = Settings(llm_provider="openai_compatible", llm_base_url="http://ollama:11434/v1", llm_model="m")
+    assert default.model_guard().external is True  # type: ignore[union-attr]  # undeclared counts as external
+    assert Settings(llm_provider="none").model_guard() is None
+
+
+def test_a_spending_budget_needs_prices() -> None:
+    with pytest.raises(ValueError, match="PRICE"):
+        Settings(llm_monthly_cost_budget="50")  # type: ignore[arg-type]
+    s = Settings(
+        llm_monthly_token_budget=1_000_000,
+        llm_monthly_cost_budget="50",  # type: ignore[arg-type]
+        llm_price_input_per_mtok="4",  # type: ignore[arg-type]
+        llm_price_output_per_mtok="20",  # type: ignore[arg-type]
+    )
+    guard = s.model_guard()
+    assert guard is not None and guard.budget.monthly_tokens == 1_000_000
+    assert guard.prices is not None and guard.prices.cost(1_000_000, 0) == 4
+
+
+def test_llm_show_reports_reach_and_budget(capsys: pytest.CaptureFixture[str]) -> None:
+    import argparse
+
+    from openepi.cli import _llm_command
+
+    assert _llm_command(argparse.Namespace(action="show"), Settings(llm_monthly_token_budget=500)) == 0
+    out = capsys.readouterr().out
+    assert "reach:    external" in out and "500 token limit" in out
+
+
+def test_empty_budget_settings_mean_no_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("TOKEN_BUDGET", "COST_BUDGET"):
+        monkeypatch.setenv(f"OPENEPI_LLM_MONTHLY_{name}", "")
+    for name in ("INPUT", "OUTPUT"):
+        monkeypatch.setenv(f"OPENEPI_LLM_PRICE_{name}_PER_MTOK", "")
+    s = Settings()
+    assert s.llm_monthly_token_budget is None and s.llm_monthly_cost_budget is None

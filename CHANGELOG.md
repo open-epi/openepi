@@ -130,6 +130,13 @@ All notable changes to this project are documented here. The format follows
   in Markdown, HTML, text, tables, footnotes, hidden HTML and invisible characters, plus a clean
   AI-use guideline) with bars for injection recall (100%), precision and false positives; SYN-MUNI
   now also requires zero flags. Suites can name the bars they are judged by.
+- Model guardrails (backlog E4.1, ADR 0012): every model call goes through one entry point that
+  checks each source's `model_use` rule (`any`, `self_hosted`, `none`), enforces optional monthly
+  token and spending budgets, uses registered and hashed prompts, fences document text in
+  randomly tagged data blocks, checks answers against the prompt's schema with one repair, and
+  logs each attempt in an append-only `model_call` table without any text. New settings
+  `OPENEPI_LLM_SELF_HOSTED`, `OPENEPI_SOURCE_MODEL_USE_DEFAULT`, budgets and prices; new
+  endpoints `PATCH /v1/sources/{id}`, `GET /v1/model-calls` and `GET /v1/model-usage`.
 
 ### Fixed
 

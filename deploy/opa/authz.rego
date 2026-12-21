@@ -14,7 +14,8 @@ package openepi.authz
 # Service accounts (automation, AI agents) may read and cite evidence, but not change documents,
 # versions or sources.
 service_writes := {
-	"create_source", "upload_document", "fetch_document", "refetch_document", "update_version",
+	"create_source", "update_source", "upload_document", "fetch_document", "refetch_document",
+	"update_version",
 }
 
 # Access groups whose content service accounts may not see, even when they are members.
