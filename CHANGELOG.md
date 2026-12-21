@@ -152,6 +152,10 @@ All notable changes to this project are documented here. The format follows
   with the previous version of its document. Provisions and statements are `same_as_previous`,
   `changed_from` or added, and leftovers are listed as removed, by a deterministic rule
   (`match-1`). Statement links are stored with each extraction run.
+- Assessment outcomes (backlog E5.4, E5.7): `openepi.core.assessment.decide` computes an
+  assessment's outcome from verified items by a fixed precedence table (05 §10); unverified
+  items are removed and send the assessment to human review. No outcome is named after
+  approval or compliance, and every assessment carries the authority notice.
 
 ### Fixed
 

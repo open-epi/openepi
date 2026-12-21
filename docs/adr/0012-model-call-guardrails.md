@@ -1,6 +1,6 @@
 # 12. Guardrails around every model call
 
-Date: 2026-12-21 · Status: proposed (D-26); the default rule for new sources awaits the maintainers
+Date: 2026-12-21 · Status: accepted (D-26). New sources allow any configured model by default (maintainer decision, 2026-12-21)
 
 ## Context
 ADR 0008 and 0009 promise that sources can forbid external models, and that this exists before
