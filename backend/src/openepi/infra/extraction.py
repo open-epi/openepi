@@ -7,17 +7,26 @@ when an extractor changes."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import date
 from typing import Any
 from uuid import UUID
 
-from openepi.core.definitions import DATES_EXTRACTOR, TERMS_EXTRACTOR, dated_statements, defined_terms
+from openepi.core.definitions import (
+    DATES_EXTRACTOR,
+    TERM_USE_RULE,
+    TERMS_EXTRACTOR,
+    dated_statements,
+    defined_term_uses,
+    defined_terms,
+)
 from openepi.core.documents import ProvisionSpec
 from openepi.core.references import EXTRACTOR as XREF_EXTRACTOR
 from openepi.core.references import innermost
 from openepi.infra.auth import Principal
 from openepi.infra.db import Conn
 from openepi.infra.documents import _VISIBLE, _scope
-from openepi.infra.references import save_mentions
+from openepi.infra.references import ReferenceQuery, list_references, save_mentions
+from openepi.infra.search import _IN_EFFECT
 
 EXTRACTORS = f"{XREF_EXTRACTOR};{TERMS_EXTRACTOR};{DATES_EXTRACTOR}"
 
@@ -137,3 +146,104 @@ def list_dated_statements(conn: Conn, p: Principal, version_id: UUID) -> list[di
             ORDER BY t.char_start""",
         _scope(p, version=version_id),
     ).fetchall()
+
+
+def list_term_problems(
+    conn: Conn,
+    p: Principal,
+    *,
+    as_of: date | None = None,
+    source_id: UUID | None = None,
+    document_id: UUID | None = None,
+    limit: int = 200,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Defined terms a version relies on without defining them or referring to where they are defined.
+
+    For each version in effect (in scope), a capitalised term defined in another document in effect,
+    used as "the <Term>", not defined in the version itself, and not covered by a resolved reference
+    from the version to a defining document. Computed on read, against what the caller may see.
+    """
+    params = _scope(p, as_of=as_of, all_versions=False)
+    definitions = conn.execute(
+        f"""SELECT DISTINCT t.term, v.id AS version_id, d.id AS document_id, d.title
+            FROM defined_term t
+            JOIN document_version v ON v.id = t.version_id
+            JOIN document d ON d.id = v.document_id
+            JOIN source s ON s.id = d.source_id
+            WHERE {_VISIBLE} AND {_IN_EFFECT}""",
+        params,
+    ).fetchall()
+    defined_in: dict[str, list[dict[str, Any]]] = {}
+    own: dict[UUID, set[str]] = {}
+    for row in definitions:
+        defined_in.setdefault(row["term"], []).append(row)
+        own.setdefault(row["version_id"], set()).add(row["term"])
+    if not defined_in:
+        return []
+    versions = conn.execute(
+        f"""SELECT v.id, v.canonical_text, d.id AS document_id, d.title, s.id AS source_id
+            FROM document_version v
+            JOIN document d ON d.id = v.document_id
+            JOIN source s ON s.id = d.source_id
+            WHERE {_VISIBLE} AND {_IN_EFFECT} AND v.parse_status = 'parsed'
+              AND (%(source)s::uuid IS NULL OR s.id = %(source)s::uuid)
+              AND (%(document)s::uuid IS NULL OR d.id = %(document)s::uuid)
+            ORDER BY d.title, d.id""",
+        {**params, "source": source_id, "document": document_id},
+    ).fetchall()
+    referenced: dict[UUID, set[UUID]] = {}
+    for ref in list_references(
+        conn,
+        p,
+        ReferenceQuery(as_of=as_of, source_id=source_id, document_id=document_id, limit=1_000_000),
+    ):
+        if ref["status"] == "resolved" and ref["target_document_id"] is not None:
+            referenced.setdefault(ref["version_id"], set()).add(ref["target_document_id"])
+    found: list[dict[str, Any]] = []
+    for v in versions:
+        mine = own.get(v["id"], set())
+        candidates = [t for t, where in defined_in.items() if t not in mine and any(
+            w["document_id"] != v["document_id"] for w in where)]  # fmt: skip
+        for use in defined_term_uses(v["canonical_text"], candidates):
+            sources = [w for w in defined_in[use.term] if w["document_id"] != v["document_id"]]
+            if referenced.get(v["id"], set()) & {w["document_id"] for w in sources}:
+                continue
+            found.append(
+                {
+                    "status": "defined_elsewhere",
+                    "rule": TERM_USE_RULE,
+                    "term": use.term,
+                    "uses": use.uses,
+                    "char_start": use.start,
+                    "char_end": use.end,
+                    "version_id": v["id"],
+                    "document_id": v["document_id"],
+                    "document_title": v["title"],
+                    "source_id": v["source_id"],
+                    "defined_in": [
+                        {
+                            "document_id": w["document_id"],
+                            "document_title": w["title"],
+                            "version_id": w["version_id"],
+                        }
+                        for w in sorted(sources, key=lambda w: (w["title"], str(w["document_id"])))
+                    ],
+                }
+            )
+    page = found[offset : offset + limit]
+    _attach_provisions(conn, page)
+    return page
+
+
+def _attach_provisions(conn: Conn, rows: list[dict[str, Any]]) -> None:
+    for row in rows:
+        provision = conn.execute(
+            """SELECT id, path, heading FROM provision
+               WHERE version_id = %s AND char_start <= %s AND char_end >= %s
+               ORDER BY char_end - char_start, ordinal LIMIT 1""",
+            (row["version_id"], row["char_start"], row["char_end"]),
+        ).fetchone()
+        row["provision_id"] = provision["id"] if provision else None
+        row["provision_path"] = provision["path"] if provision else None
+        row["provision_heading"] = provision["heading"] if provision else None

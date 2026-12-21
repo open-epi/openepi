@@ -118,6 +118,10 @@ All notable changes to this project are documented here. The format follows
   access groups (row-level security follows), never widen them. It fails closed (503) if OPA is
   unavailable. Includes an example policy in `deploy/opa` with OPA tests, and a Docker Compose
   `opa` profile.
+- Defined-term quality check (backlog E7.1): `GET /v1/quality/terms` lists capitalised
+  defined terms a version uses ("the Employee") but neither defines nor gets from a document it
+  cites, with where they are defined. The benchmark labels these findings (cases T01 and T02),
+  and they count toward its quality precision and recall bars.
 
 ### Fixed
 

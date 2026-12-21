@@ -12,7 +12,7 @@ Employees may work remotely up to three days a week with their manager's approva
 
 ## 3. Equipment
 
-The town provides a laptop. Personal computers must not be used for town work.
+The town provides a laptop to the Employee. Personal computers must not be used for town work.
 
 ## 4. Security
 

@@ -20,4 +20,4 @@ A suspected privacy breach must be reported to the Town Clerk within 24 hours.
 
 ## 5. Retention
 
-Personal information is kept according to section 3.2 of the Records Management Policy.
+Personal information, and the Record that holds it, is kept according to section 3.2 of the Records Management Policy.

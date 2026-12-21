@@ -8,6 +8,7 @@
 #   quote       the quote occurs exactly once in the version's canonical text
 #   quality     the reference quality list for `caller` equals `expect` exactly
 #   referenced_by  the documents that cite `document`, as seen by `caller`
+#   term_quality   the defined-term quality list for `caller` equals `expect` exactly
 #
 # Items name a document by key, optionally a provision label and a version (1-based seq).
 suite: core
@@ -70,5 +71,15 @@ cases:
       - {doc: procurement, mention: section 7, status: unresolved_section}
       - {doc: records, mention: Access to Information Bylaw, status: unresolved_document}
       - {doc: it, mention: Telework Policy, status: superseded_target}
+  - id: T01
+    kind: term_quality
+    caller: staff
+    tags: [defined_terms]
+    # "the Employee" relies on the Code of Conduct, which the guideline does not cite. "the Supplier"
+    # (procurement) and "the Record" (privacy) come from documents they cite; "the Town Clerk" and
+    # "the Town of Fernhollow" are names, not uses of the defined term "Town".
+    expect:
+      - {doc: remote, term: Employee, defined_in: [conduct]}
+  - {id: T02, kind: term_quality, caller: hr, tags: [defined_terms], expect: [{doc: remote, term: Employee, defined_in: [conduct]}]}
   - {id: R03, kind: referenced_by, caller: staff, document: records, expect: [travel, procurement, privacy],
      tags: [cross_reference]}
