@@ -31,8 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--with-model",
         action="store_true",
-        help="also extract statements with the configured model and score them (sends the corpus to the "
-        "model and costs tokens)",
+        help="also extract statements and run the assessment cases with the configured model, and score "
+        "them (sends the corpus to the model and costs tokens)",
     )
     args = parser.parse_args(argv)
     settings = get_settings()

@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from openepi.core.assessment import Outcome
 from openepi.core.statements import StatementKind
 
 Status = Literal[
@@ -97,6 +98,10 @@ class Item(_Strict):
     version: int | None = None
 
 
+class ExpectedFinding(Item):
+    quote: str = Field(min_length=3, description="Key words of the provision; occur once in the version")
+
+
 class ProblemItem(_Strict):
     doc: str
     mention: str
@@ -150,8 +155,23 @@ class ReferencedByCase(_Case):
     expect: list[str]
 
 
+class AssessCase(_Case):
+    kind: Literal["assess"]
+    caller: str
+    question: str = Field(min_length=3, max_length=2000)
+    situation: str | None = Field(default=None, max_length=8000)
+    as_of: date | None = None  # None: the day of the run
+    outcome: Outcome
+    expect: list[ExpectedFinding] = []  # applicable requirements the answer should cite
+    must_not: list[Item] = []  # never cited (superseded, replaced or not visible to the caller)
+    missing: list[list[str]] = Field(
+        default=[], description="Facts the answer should ask for: each is words, any of which counts"
+    )
+
+
 Case = Annotated[
-    SearchCase | QuoteCase | QualityCase | TermQualityCase | ReferencedByCase, Field(discriminator="kind")
+    SearchCase | QuoteCase | QualityCase | TermQualityCase | ReferencedByCase | AssessCase,
+    Field(discriminator="kind"),
 ]
 
 
@@ -202,6 +222,8 @@ def load(directory: Path) -> Suite:
             named = [i.doc for i in c.expect]
         elif isinstance(c, TermQualityCase):
             named = [n for i in c.expect for n in (i.doc, *i.defined_in)]
+        elif isinstance(c, AssessCase):
+            named = [i.doc for i in [*c.expect, *c.must_not]]
         else:
             named = [c.document, *c.expect]
         unknown = set(named) - keys

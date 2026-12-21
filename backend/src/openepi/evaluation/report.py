@@ -45,12 +45,16 @@ def to_markdown(report: Report) -> str:
         count = f"{num}" if name in COUNTS else f"{num}/{den}"
         lines.append(f"| {name} | {_fmt(name, report.metrics[name])} | {count} | {bar_text} | {met} |")
     if report.model is None:
-        lines += ["", "Statement extraction was not run (no model). Run with `--with-model` to score it."]
+        lines += [
+            "",
+            "Statement extraction and assessments were not run (no model). "
+            "Run with `--with-model` to score them.",
+        ]
     else:
         m = report.model
         lines += [
             "",
-            f"Statements extracted by `{m['provider']}` / `{m['model']}`: {m['calls']} calls "
+            f"Statements and assessments by `{m['provider']}` / `{m['model']}`: {m['calls']} calls "
             f"({m['not_ok']} not ok), {m['input_tokens']} input and {m['output_tokens']} output tokens.",
         ]
     failed = [c for c in report.cases if not c.passed]
