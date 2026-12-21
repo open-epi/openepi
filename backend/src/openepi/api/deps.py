@@ -46,7 +46,7 @@ def get_principal(
     opa: OPAClient | None = getattr(request.app.state, "opa", None)
     if opa is not None:
         principal = _apply_access_policy(request, conn, principal, opa)
-    set_access_context(conn, principal.org_id, principal.is_admin, principal.access_groups)
+    set_access_context(conn, principal.org_id, principal.is_admin, principal.access_groups, principal.id)
     return principal
 
 

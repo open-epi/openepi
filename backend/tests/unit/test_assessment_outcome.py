@@ -67,3 +67,12 @@ def test_no_outcome_sounds_like_a_decision() -> None:
     for outcome in OUTCOMES:
         assert not any(word in outcome for word in FORBIDDEN_OUTCOME_WORDS), outcome
     assert "Not an organizational decision" in AUTHORITY_NOTICE
+
+
+def test_keyword_query_keeps_distinctive_words_once() -> None:
+    from openepi.infra.assessments import keyword_query
+
+    assert keyword_query("Can I book flights myself? Flights must be booked.") == (
+        "book or flights or myself or booked"
+    )
+    assert keyword_query("Is it? 2025 a b") == ""

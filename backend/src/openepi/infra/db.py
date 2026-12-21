@@ -40,10 +40,17 @@ def create_pool(
     )
 
 
-def set_access_context(conn: Conn, org_id: UUID, admin: bool, groups: Iterable[UUID]) -> None:
+def set_access_context(
+    conn: Conn, org_id: UUID, admin: bool, groups: Iterable[UUID], principal_id: UUID | None = None
+) -> None:
     """Tell row-level security who is asking, for the rest of the current transaction."""
     conn.execute(
         """SELECT set_config('openepi.org_id', %s, true), set_config('openepi.admin', %s, true),
-                  set_config('openepi.groups', %s, true)""",
-        (str(org_id), "on" if admin else "off", "{" + ",".join(str(g) for g in sorted(groups)) + "}"),
+                  set_config('openepi.groups', %s, true), set_config('openepi.principal_id', %s, true)""",
+        (
+            str(org_id),
+            "on" if admin else "off",
+            "{" + ",".join(str(g) for g in sorted(groups)) + "}",
+            str(principal_id) if principal_id else "",
+        ),
     )

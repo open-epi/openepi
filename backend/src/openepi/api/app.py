@@ -96,7 +96,17 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
         return Health(status="ok" if database == "ok" else "degraded", version=__version__, database=database)
 
     app.include_router(v1)
-    from openepi.api import documents, evidence, jobs, model_calls, references, search, statements, system
+    from openepi.api import (
+        assessments,
+        documents,
+        evidence,
+        jobs,
+        model_calls,
+        references,
+        search,
+        statements,
+        system,
+    )
 
     app.include_router(system.router)
     app.include_router(documents.router)
@@ -106,4 +116,5 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
     app.include_router(references.router)
     app.include_router(model_calls.router)
     app.include_router(statements.router)
+    app.include_router(assessments.router)
     return app

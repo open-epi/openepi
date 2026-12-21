@@ -285,6 +285,28 @@ in five synthetic documents, scored for recall, kind accuracy and quote verifica
 `python -m openepi.evaluation --with-model` (see [benchmarks](benchmarks/README.md)). No model
 has been scored on it yet.
 
+### Assessments
+
+Ask which policy text bears on a question, optionally with the facts of a case:
+
+```sh
+curl -s -X POST localhost:8080/v1/assessments -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"question": "Can I book flights myself?", "situation": "A contractor travelling next week."}'
+curl -s "localhost:8080/v1/assessments/$ASSESSMENT" -H "$AUTH"   # once its job has finished
+```
+
+Only provisions you may see, in effect on `as_of` (today by default), are considered: keyword
+search over the question and situation, plus the sections those provisions cite. The model
+receives them as fenced data under short refs (`c1`, `c2`, ...) and proposes items, each citing
+a ref and an exact quote. Code rejects refs that were not offered, checks that each quote occurs
+exactly once in its provision, removes what fails, and computes the outcome (`supported`,
+`conditional`, `potentially_inconsistent`, `conflicting_requirements`,
+`insufficient_information` or `human_review_required`). Anything removed, and any wording the
+model flags as unclear, sends the assessment to human review. The result lists the findings with
+their evidence, missing information, potential conflicts, the sources considered and the model
+call. It is machine-generated, unreviewed analysis, never a decision or an authorization. Only
+the person who asked, and administrators, can read an assessment.
+
 ### Using Open Policy Agent (optional)
 
 OpenEPI works with or without [Open Policy Agent](https://www.openpolicyagent.org/) (OPA).
@@ -324,7 +346,8 @@ Actions are the API operation names: `me`, `create_source`, `list_sources`, `get
 `create_evidence`, `get_evidence`, `verify_evidence`, `list_evidence`, `get_job`,
 `version_references`, `referenced_by`, `reference_problems`, `defined_terms`,
 `dated_statements`, `term_problems`, `version_injection_flags`, `injection_problems`,
-`update_source`, `list_model_calls`, `model_usage`, `extract_statements`, `version_statements`, `version_changes`.
+`update_source`, `list_model_calls`, `model_usage`, `extract_statements`, `version_statements`, `version_changes`,
+`create_assessment`, `get_assessment`.
 
 [`deploy/opa/authz.rego`](deploy/opa/authz.rego) is an example: service accounts (automation
 and AI agents) may read but not change documents, never act as administrators, and never see

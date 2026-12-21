@@ -156,6 +156,13 @@ All notable changes to this project are documented here. The format follows
   assessment's outcome from verified items by a fixed precedence table (05 §10); unverified
   items are removed and send the assessment to human review. No outcome is named after
   approval or compliance, and every assessment carries the authority notice.
+- Assessments (backlog E5.1, E5.2, E5.3, E5.5, E5.6): `POST /v1/assessments` queues a question
+  (with an optional situation and date); `GET /v1/assessments/{id}` returns the result. Candidates
+  come from keyword search over what the asker may see, plus one hop along resolved
+  cross-references. The model cites candidates by ref through the guardrails (prompt
+  `assess.situation@1`); code rejects unknown refs, verifies each quote in its provision and
+  computes the outcome. Assessments, results and findings are stored once and readable only by
+  the asker and administrators (row-level security on the new `openepi.principal_id` setting).
 
 ### Fixed
 

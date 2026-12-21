@@ -25,6 +25,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from pydantic import BaseModel, ConfigDict
+
+from openepi.core.prompts import Prompt, register
+
 Outcome = Literal[
     "supported",
     "conditional",
@@ -109,3 +113,77 @@ def decide(
     if any(x.applicability == "applies_if" for x in relevant) or open_facts:
         return out("conditional", "Applicable requirements were found; some depend on facts not provided.")
     return out("supported", "Verified applicable requirements were found and no conditions remain open.")
+
+
+# ------------------------------------------------------------------ the judgement prompt (E5.1)
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ProposedItem(_Strict):
+    candidate: str
+    quote: str
+    applicability: Applicability
+    statement_kind: str
+    text: str
+    responsible_actor: str | None
+    conditions: list[str]
+    missing_facts: list[str]
+    contradicted_by_situation: bool
+
+
+class ProposedConflict(_Strict):
+    items: list[int]
+    reason: str
+
+
+class Judgement(_Strict):
+    summary: str
+    items: list[ProposedItem]
+    potential_conflicts: list[ProposedConflict]
+    interpretation_flags: list[str]
+
+
+ASSESS_INSTRUCTIONS = """\
+You help people find which parts of their organization's policies bear on a question or a
+situation. You do not decide anything and you never approve, allow or authorize anything:
+you point to the policy text and say how it relates.
+
+The data blocks hold candidate provisions from the organization's policies; each block's ref
+identifies it. The question and situation are in the user message before the blocks.
+
+For each candidate that bears on the question or situation, return one item:
+- candidate: the ref of the block. Cite only refs that appear in the blocks.
+- quote: the shortest exact, contiguous passage from that block that supports the item,
+  copied character for character.
+- applicability: applies (it bears on the situation as described), applies_if (it would bear
+  only if something not stated is true), does_not_apply (it looks relevant but the text shows
+  it does not), or cannot_determine.
+- statement_kind: obligation, prohibition, permission, exception, responsibility,
+  approval_requirement, definition, procedure_step, condition or other.
+- text: one plain sentence saying what the provision requires or allows, in relation to the
+  situation.
+- responsible_actor: who must act, as the text names them, or null.
+- conditions: for applies_if, the conditions that would make it apply; otherwise empty.
+- missing_facts: questions whose answers the situation does not give and that decide whether
+  or how the item applies; empty when none.
+- contradicted_by_situation: true only if the situation as described would break this
+  obligation or prohibition.
+
+Also return a summary of two or three sentences that relies only on the items; any potential
+conflicts between items (by their positions in your items list, with the reason); and
+interpretation_flags for any wording whose meaning is unclear enough that a person should
+decide it. Leave out candidates that do not bear on the question. If none do, return no items.
+Answer with a JSON object only."""
+
+ASSESS_PROMPT = register(
+    Prompt(
+        id="assess.situation",
+        version=1,
+        instructions=ASSESS_INSTRUCTIONS,
+        output=Judgement,
+        description="Which candidate provisions bear on a question or situation (E5.1)",
+    )
+)
