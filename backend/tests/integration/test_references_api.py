@@ -215,3 +215,28 @@ def test_defined_terms_and_dates(world: World) -> None:
     assert [(d["role"], d["value"]) for d in dates] == [("effective", "2024-04-01")]
     assert world.client.get(url + "/defined-terms", headers=world.outsider).status_code == 404
     assert world.client.get(url + "/dates", headers=world.outsider).status_code == 404
+
+
+def test_terms_used_but_defined_elsewhere(world: World) -> None:
+    hr = make_source(world)
+    shared = make_source(world, "Shared", ("hr", "finance"))
+    definitions = b'# Conduct Code\n\n## 1. Definitions\n\n"Employee" means a person on the payroll.\n'
+    _upload(world, hr, definitions, "Conduct Code")
+    using = b"# Leave Rules\n\n## 1. Leave\n\nThe Employee may take leave. Then the Employee returns.\n"
+    leave = _upload(world, shared, using, "Leave Rules")
+    citing = b"# Pay Rules\n\n## 1. Pay\n\nThe Employee is paid as set out in the Conduct Code.\n"
+    _upload(world, shared, citing, "Pay Rules")
+    world.run_jobs()
+
+    rows = world.client.get("/v1/quality/terms", headers=world.reader).json()
+    assert [(r["document_title"], r["term"], r["uses"], r["status"]) for r in rows] == [
+        ("Leave Rules", "Employee", 2, "defined_elsewhere")
+    ]
+    row = rows[0]
+    assert row["document_id"] == leave["document_id"] and row["provision_path"]
+    assert [s["document_title"] for s in row["defined_in"]] == ["Conduct Code"]
+    assert row["origin"] == "deterministic" and row["rule"] == "the-term-1"
+    # The definition is in a source the outsider cannot see, so nothing is reported to them.
+    assert world.client.get("/v1/quality/terms", headers=world.outsider).json() == []
+    scoped = world.client.get("/v1/quality/terms", params={"source_id": hr}, headers=world.reader).json()
+    assert scoped == []

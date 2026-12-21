@@ -180,6 +180,12 @@ curl -s "localhost:8080/v1/document-versions/$VERSION/defined-terms" -H "$AUTH"
 curl -s "localhost:8080/v1/document-versions/$VERSION/dates" -H "$AUTH"
 ```
 
+`GET /v1/quality/terms` lists capitalised defined terms that a version relies on without
+defining them: it writes "the Employee", the term is defined in another document in effect,
+and the version neither defines it nor cites that document. Like references, this is computed
+when read, from what the caller may see. Names such as "the Town Clerk" or "the Town of
+Fernhollow" are not counted as uses of a defined term "Town".
+
 A recorded date is what the text says. It does not change the version's effective dates,
 which are set at upload or with `PATCH /v1/document-versions/{id}`.
 

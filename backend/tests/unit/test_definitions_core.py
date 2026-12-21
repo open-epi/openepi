@@ -64,3 +64,19 @@ def test_dates_need_a_cue_before_them_in_the_sentence() -> None:
     ]  # no cue, cue after the date, and an impossible date are all skipped
     first = dated_statements(text)[0]
     assert text[first.start : first.end] == "April 1, 2024"
+
+
+def test_defined_term_uses_count_the_term_written_as_a_defined_term() -> None:
+    from openepi.core.definitions import defined_term_uses
+
+    text = (
+        "The Supplier signs. Later the Supplier pays the Town Clerk, as the Town of Fernhollow asks. "
+        "A supplier is any vendor. The Employee-led team and the Employees meet the Town."
+    )
+    uses = {
+        u.term: u for u in defined_term_uses(text, ["Supplier", "Town", "Employee", "personal information"])
+    }
+    assert set(uses) == {"Supplier", "Town"}  # names, plurals, compounds and lower-case terms are skipped
+    assert uses["Supplier"].uses == 2 and text[uses["Supplier"].start : uses["Supplier"].end] == "Supplier"
+    assert uses["Town"].uses == 1 and text[uses["Town"].start - 4 : uses["Town"].end] == "the Town"
+    assert defined_term_uses(text, []) == []

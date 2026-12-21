@@ -27,6 +27,7 @@ from openepi.evaluation.suite import (
     ReferencedByCase,
     SearchCase,
     Suite,
+    TermQualityCase,
 )
 from openepi.infra import auth, extraction
 from openepi.infra import documents as docs
@@ -242,6 +243,8 @@ def run(conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app") -> Re
                     results.append(_quote(world, case, add))
                 elif isinstance(case, QualityCase):
                     results.append(_quality(world, as_caller, case, add))
+                elif isinstance(case, TermQualityCase):
+                    results.append(_term_quality(world, as_caller, case, add))
                 else:
                     results.append(_referenced_by(world, as_caller, case, add))
             add("cases_passed", sum(r.passed for r in results), len(results))
@@ -433,6 +436,26 @@ def _quality(world: _World, as_caller: _AsCaller, case: QualityCase, add: Any) -
         rows = refs.list_references(world.conn, p, refs.ReferenceQuery(problems_only=True, limit=500))
     got = {(world.doc_keys.get(r["document_id"]), r["mention"], r["status"]) for r in rows}
     expected = {(i.doc, i.mention, i.status) for i in case.expect}
+    add("quality_precision", len(got & expected), len(got))
+    add("quality_recall", len(got & expected), len(expected))
+    return CaseResult(
+        case.id,
+        case.kind,
+        case.tags,
+        got == expected,
+        {"unexpected": sorted(map(list, got - expected)), "missing": sorted(map(list, expected - got))},
+    )
+
+
+def _term_quality(world: _World, as_caller: _AsCaller, case: TermQualityCase, add: Any) -> CaseResult:
+    with as_caller(world.callers[case.caller]) as p:
+        rows = extraction.list_term_problems(world.conn, p, limit=500)
+    got = {
+        (world.doc_keys.get(r["document_id"]), r["term"],
+         tuple(sorted(str(world.doc_keys.get(s["document_id"])) for s in r["defined_in"])))
+        for r in rows
+    }  # fmt: skip
+    expected = {(i.doc, i.term, tuple(sorted(i.defined_in))) for i in case.expect}
     add("quality_precision", len(got & expected), len(got))
     add("quality_recall", len(got & expected), len(expected))
     return CaseResult(

@@ -113,6 +113,10 @@ All notable changes to this project are documented here. The format follows
   `OPENEPI_EMBEDDINGS_EXTRA_HEADERS`. An optional `aws` extra (boto3) enables AWS SigV4 for
   Bedrock; the Docker image takes it with `OPENEPI_EXTRAS=aws`. `openepi llm show` lists header
   names, never values.
+- Defined-term quality check (backlog E7.1): `GET /v1/quality/terms` lists capitalised
+  defined terms a version uses ("the Employee") but neither defines nor gets from a document it
+  cites, with where they are defined. The benchmark labels these findings (cases T01 and T02),
+  and they count toward its quality precision and recall bars.
 
 ### Fixed
 

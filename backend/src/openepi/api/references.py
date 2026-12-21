@@ -187,3 +187,42 @@ def dated_statements(version_id: UUID, conn: DbConn, principal: CurrentPrincipal
     if docs.get_version(conn, principal, version_id) is None:
         raise _not_found("version")
     return extraction.list_dated_statements(conn, principal, version_id)
+
+
+class TermSource(BaseModel):
+    document_id: UUID
+    document_title: str
+    version_id: UUID
+
+
+class TermProblem(BaseModel):
+    status: Literal["defined_elsewhere"] = Field(
+        description="The term is defined in another document in effect, which this one does not cite"
+    )
+    rule: str = Field(description="The documented rule that found it")
+    term: str
+    uses: int = Field(description='How often the version writes "the <term>"')
+    version_id: UUID
+    document_id: UUID
+    document_title: str
+    source_id: UUID
+    provision_id: UUID | None
+    provision_path: str | None
+    provision_heading: str | None
+    char_start: int = Field(description="First use")
+    char_end: int
+    defined_in: list[TermSource]
+    origin: Literal["deterministic"] = "deterministic"
+
+
+@router.get("/quality/terms", response_model=list[TermProblem], tags=["extraction"])
+def term_problems(
+    conn: DbConn, principal: CurrentPrincipal, as_of: AsOf = None,
+    source_id: UUID | None = None, document_id: UUID | None = None,
+    limit: Limit = 200, offset: Offset = 0,
+) -> list[dict[str, Any]]:  # fmt: skip
+    """Capitalised defined terms a version uses ("the Supplier") but neither defines nor gets from a
+    document it cites. Only definitions the caller may see count."""
+    return extraction.list_term_problems(
+        conn, principal, as_of=as_of, source_id=source_id, document_id=document_id, limit=limit, offset=offset
+    )

@@ -110,6 +110,18 @@ class QualityCase(_Case):
     expect: list[ProblemItem]
 
 
+class TermProblemItem(_Strict):
+    doc: str
+    term: str
+    defined_in: list[str]
+
+
+class TermQualityCase(_Case):
+    kind: Literal["term_quality"]
+    caller: str
+    expect: list[TermProblemItem]
+
+
 class ReferencedByCase(_Case):
     kind: Literal["referenced_by"]
     caller: str
@@ -117,7 +129,9 @@ class ReferencedByCase(_Case):
     expect: list[str]
 
 
-Case = Annotated[SearchCase | QuoteCase | QualityCase | ReferencedByCase, Field(discriminator="kind")]
+Case = Annotated[
+    SearchCase | QuoteCase | QualityCase | TermQualityCase | ReferencedByCase, Field(discriminator="kind")
+]
 
 
 class Cases(_Strict):
@@ -164,6 +178,8 @@ def load(directory: Path) -> Suite:
             named = [c.doc]
         elif isinstance(c, QualityCase):
             named = [i.doc for i in c.expect]
+        elif isinstance(c, TermQualityCase):
+            named = [n for i in c.expect for n in (i.doc, *i.defined_in)]
         else:
             named = [c.document, *c.expect]
         unknown = set(named) - keys

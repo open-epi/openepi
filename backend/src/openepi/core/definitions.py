@@ -22,6 +22,7 @@ are not recorded.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -184,3 +185,41 @@ def dated_statements(text: str) -> list[DatedStatement]:
                 )
                 break
     return out
+
+
+# --- Terms used as defined terms without a definition (rule "the-term-1") ---------------------
+
+TERM_USE_RULE = "the-term-1"
+
+
+@dataclass(frozen=True)
+class TermUse:
+    term: str
+    start: int  # first use
+    end: int
+    uses: int
+
+
+def defined_term_uses(text: str, terms: Iterable[str]) -> list[TermUse]:
+    """Uses of capitalised defined terms written the way defined terms are: "the Supplier".
+
+    Only terms that start with a capital letter are looked for, since a lower-case term is an
+    ordinary phrase. A use followed by another capitalised word or by "of" and a capitalised
+    word ("the Town Clerk", "the Town of Fernhollow") is part of a name and is not counted.
+    """
+    wanted = sorted({t for t in terms if t[:1].isupper()}, key=len, reverse=True)
+    if not wanted:
+        return []
+    pattern = re.compile(
+        r"(?<![\w-])[Tt]he\s+(" + "|".join(re.escape(t) for t in wanted) + r")(?![\w-])"
+        r"(?!\s+(?:of\s+)?[A-Z])"
+    )
+    first: dict[str, TermUse] = {}
+    for m in pattern.finditer(text):
+        term = m.group(1)
+        seen = first.get(term)
+        if seen is None:
+            first[term] = TermUse(term, m.start(1), m.end(1), 1)
+        else:
+            first[term] = TermUse(term, seen.start, seen.end, seen.uses + 1)
+    return sorted(first.values(), key=lambda u: u.start)
