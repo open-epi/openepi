@@ -137,3 +137,15 @@ def test_an_expected_finding_must_quote_its_provision(migrated: str) -> None:
     )
     with connect(migrated) as conn, pytest.raises(ValueError, match="case X1"):
         run(conn, broken)
+
+
+def test_with_an_embedding_server_the_corpus_is_embedded_and_reported(migrated: str) -> None:
+    from openepi.infra.embeddings import EmbeddingClient, EmbeddingConfig
+    from tests.support.fake_embeddings import DIMS, fake_embedding_server
+
+    with fake_embedding_server() as srv, connect(migrated) as conn:
+        client = EmbeddingClient(EmbeddingConfig(base_url=srv.url, model="fake-1", dimensions=DIMS))
+        report = run(conn, load(DEFAULT_SUITE), embedder=client)
+    assert report.embeddings == "fake-1" and report.passed
+    assert len(srv.requests) > 17  # the corpus, then one query per assessment case
+    assert "keyword and meaning (`fake-1`)" in fmt.to_markdown(report)

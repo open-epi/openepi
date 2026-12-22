@@ -30,7 +30,12 @@ def to_markdown(report: Report) -> str:
         f"# Benchmark report: {report.corpus} / {report.suite}",
         "",
         f"Harness {report.harness}, extractors {report.extractor}, run {report.started_at}. "
-        f"Result: **{'all bars met' if report.passed else 'bars not met'}**.",
+        f"Result: **{'all bars met' if report.passed else 'bars not met'}**. "
+        + (
+            f"Candidates by keyword and meaning (`{report.embeddings}`)."
+            if report.embeddings
+            else "Candidates by keyword only (no embedding server)."
+        ),
         "",
         "| Metric | Value | Count | Bar | Met |",
         "|---|---|---|---|---|",

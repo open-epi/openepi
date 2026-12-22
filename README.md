@@ -296,7 +296,9 @@ curl -s "localhost:8080/v1/assessments/$ASSESSMENT" -H "$AUTH"   # once its job 
 ```
 
 Only provisions you may see, in effect on `as_of` (today by default), are considered: keyword
-search over the question and situation, plus the sections those provisions cite. The model
+search over the question and situation, by meaning too when an embedding server is configured
+(see semantic search above), plus the sections those provisions cite. The result records which
+retrieval was used. The model
 receives them as fenced data under short refs (`c1`, `c2`, ...) and proposes items, each citing
 a ref and an exact quote. Code rejects refs that were not offered, checks that each quote occurs
 exactly once in its provision, removes what fails, and computes the outcome (`supported`,

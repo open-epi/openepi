@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """python -m openepi.evaluation [--suite DIR] [--out DIR]
 
-Runs a benchmark suite against the database in OPENEPI_DATABASE_URL (migrated). The run
+Runs a benchmark suite against the database in OPENEPI_DATABASE_URL (migrated). When an
+embedding server is configured (OPENEPI_EMBEDDINGS_URL), the corpus is embedded and assessment
+candidates are also found by meaning; the report names the embedding model. The run
 happens in a transaction that is rolled back, so it leaves nothing behind. Exits 1 when a
 bar is not met.
 """
@@ -43,7 +45,13 @@ def main(argv: list[str] | None = None) -> int:
         if guard is None:
             parser.error("--with-model needs a model (OPENEPI_LLM_PROVIDER is none)")
     with connect(settings.dsn()) as conn:
-        report = run(conn, suite, app_role=settings.db_app_role or None, guard=guard)
+        report = run(
+            conn,
+            suite,
+            app_role=settings.db_app_role or None,
+            guard=guard,
+            embedder=settings.embedding_client(),
+        )
     markdown = fmt.to_markdown(report)
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)

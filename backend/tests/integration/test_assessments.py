@@ -68,7 +68,7 @@ def refs(w: World, assessment_id: uuid.UUID) -> dict[str, str]:
     assert a is not None
     p = load_principal(w.conn, a["principal_id"])
     assert p is not None
-    found = assessments.candidates(w.conn, p, f"{a['question']}\n{a['situation'] or ''}", a["as_of"])
+    found, _ = assessments.candidates(w.conn, p, f"{a['question']}\n{a['situation'] or ''}", a["as_of"])
     return {c["heading"]: c["ref"] for c in found}
 
 
@@ -285,3 +285,43 @@ def test_without_a_model_the_queued_assessment_fails_cleanly(world: World) -> No
     world.run_jobs()
     body = world.client.get(f"/v1/assessments/{aid}", headers=world.reader).json()
     assert body["status"] == "failed" and "text generation is off" in body["error"]
+
+
+def test_with_embeddings_candidates_are_found_by_meaning(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.support.fake_embeddings import fake_embedding_server
+
+    with fake_embedding_server() as srv:
+        settings = world.settings.model_copy(update={
+            "llm_provider": "none", "embeddings_url": srv.url, "embeddings_model": "fake-1",
+            "embeddings_query_instruction": "",
+        })  # fmt: skip
+        monkeypatch.setattr(worker, "get_settings", lambda: settings)
+        upload(world, make_source(world))  # parsed and embedded
+        embedder = settings.embedding_client()
+        # No word in common with "Records must be kept for seven years.", the same concepts.
+        aid = ask(world, world.reader, question="Is anything retained annually?")
+        a = world.conn.execute("SELECT * FROM assessment WHERE id = %s", (aid,)).fetchone()
+        p = load_principal(world.conn, a["principal_id"])  # type: ignore[index]
+        assert p is not None
+        keyword_only, how = assessments.candidates(world.conn, p, a["question"], a["as_of"])  # type: ignore[index]
+        assert keyword_only == [] and how == "keyword"
+        found, how = assessments.candidates(world.conn, p, a["question"], a["as_of"], embedder)  # type: ignore[index]
+        assert how == "hybrid" and "2.1 Schedules" in [c["heading"] for c in found]
+        ref = {c["heading"]: c["ref"] for c in found}["2.1 Schedules"]
+        llm = ScriptedLLM([answer(item(ref, "Records must be kept for seven years."))])
+        guard = ModelGuard(llm, external=True)  # type: ignore[arg-type]
+        assert assessments.run(world.conn, guard, aid, embedder=embedder)["outcome"] == "supported"
+        env = world.client.get(f"/v1/assessments/{aid}", headers=world.reader).json()["result"]
+        assert env["provenance"]["corpus_snapshot"]["retrieval"] == "hybrid"
+        assert env["provenance"]["corpus_snapshot"]["embedding_model"] == "fake-1"
+
+        srv.fail_with = 503  # the embedding server is down: keyword only, and it says so
+        again = ask(world, world.reader, question="Is anything retained annually?")
+        assert (
+            assessments.run(world.conn, guard, again, embedder=embedder)["outcome"]
+            == "insufficient_information"
+        )
+        env = world.client.get(f"/v1/assessments/{again}", headers=world.reader).json()["result"]
+        assert env["provenance"]["corpus_snapshot"]["retrieval"] == "keyword"

@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Assessments: a question or situation, answered from the policies the asker may see (E5).
 
-1. Candidates (E5.2): hybrid search for provisions in effect on `as_of` that the asker may see,
-   with every term of the question and situation (any of them), then one hop along resolved
-   cross-references from those provisions to the sections they cite.
+1. Candidates (E5.2): search for provisions in effect on `as_of` that the asker may see, with
+   any term of the question and situation and, when an embedding server is configured, by
+   meaning too; then one hop along resolved cross-references from those provisions to the
+   sections they cite.
 2. Judgement (E5.1): the candidates go to the model through the guardrails, fenced as data,
    each under a short ref. The model proposes items citing refs and exact quotes.
 3. Verification (E5.3): code resolves each ref to its provision; an unknown ref is rejected. The
@@ -15,6 +16,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date
 from typing import Any
@@ -32,8 +34,10 @@ from openepi.infra import search as engine
 from openepi.infra.audit import Actor, AuditEvent
 from openepi.infra.auth import Principal, load_principal
 from openepi.infra.db import Conn, set_access_context
+from openepi.infra.embeddings import EmbeddingClient, EmbeddingError, to_pgvector
 from openepi.infra.model_calls import Input, ModelCallFailed, ModelCallRefused, ModelGuard
 
+log = logging.getLogger("openepi.assessments")
 RUN_JOB = "assessment.run"
 MAX_CANDIDATES = 12  # provisions found by search
 MAX_EXPANDED = 6  # more provisions reached through cross-references
@@ -83,14 +87,29 @@ def create(conn: Conn, p: Principal, question: str, situation: str | None, as_of
 # ------------------------------------------------------------------ candidates (E5.2)
 
 
-def candidates(conn: Conn, p: Principal, text: str, as_of: date) -> list[dict[str, Any]]:
-    """Provisions to place in context: search hits, then one hop along resolved references."""
+def candidates(
+    conn: Conn, p: Principal, text: str, as_of: date, embedder: EmbeddingClient | None = None
+) -> tuple[list[dict[str, Any]], str]:
+    """Provisions to place in context: search hits, then one hop along resolved references.
+
+    Search is hybrid (any of the words, plus nearest by meaning) when an embedding server is
+    configured, and keyword only otherwise or when it is unavailable. Returns the candidates and
+    the retrieval used ("hybrid" or "keyword")."""
     query = keyword_query(text)
-    hits = (
-        engine.search(conn, p, engine.SearchQuery(q=query, as_of=as_of, limit=MAX_CANDIDATES))
-        if query
-        else []
-    )
+    vector = None
+    if embedder is not None:
+        try:
+            vector = to_pgvector(embedder.embed_query(text))
+        except EmbeddingError as exc:
+            log.warning("embedding server unavailable; assessment candidates by keyword only: %s", exc)
+    retrieval = "hybrid" if vector else "keyword"
+    hits = []
+    if query or vector:
+        model = embedder.config.model if vector and embedder else None
+        hits = engine.search(
+            conn, p, engine.SearchQuery(q=query or text, as_of=as_of, limit=MAX_CANDIDATES),
+            query_vector=vector, model=model, keyword=bool(query),
+        )  # fmt: skip
     chosen: dict[UUID, dict[str, Any]] = {h["provision_id"]: h | {"via": None} for h in hits}
     for version_id in sorted({h["version_id"] for h in hits}, key=str):
         mentions = refs.list_references(conn, p, refs.ReferenceQuery(version_id=version_id, as_of=as_of))
@@ -108,7 +127,7 @@ def candidates(conn: Conn, p: Principal, text: str, as_of: date) -> list[dict[st
                     },
                 }
     if not chosen:
-        return []
+        return [], retrieval
     rows = conn.execute(
         """SELECT pr.id AS provision_id, pr.path, pr.label, pr.heading, pr.char_start,
                   coalesce((SELECT min(c.char_start) FROM provision c WHERE c.parent_id = pr.id), pr.char_end)
@@ -129,14 +148,18 @@ def candidates(conn: Conn, p: Principal, text: str, as_of: date) -> list[dict[st
             continue
         own = r["canonical_text"][r["char_start"] : r["own_end"]]
         out.append(r | {"ref": f"c{i + 1}", "text": own[:MAX_CANDIDATE_CHARS], "via": chosen[pid]["via"]})
-    return out
+    return out, retrieval
 
 
 # ------------------------------------------------------------------ running (worker)
 
 
 def run(
-    conn: Conn, guard: ModelGuard | None, assessment_id: UUID, job_id: UUID | None = None
+    conn: Conn,
+    guard: ModelGuard | None,
+    assessment_id: UUID,
+    job_id: UUID | None = None,
+    embedder: EmbeddingClient | None = None,
 ) -> dict[str, Any]:
     a = conn.execute("SELECT * FROM assessment WHERE id = %s", (assessment_id,)).fetchone()
     if a is None:
@@ -149,11 +172,16 @@ def run(
     # Search as the asker: their groups decide what may be considered, now, not when queued.
     with conn.transaction():
         set_access_context(conn, p.org_id, p.is_admin, p.access_groups, p.id)
-        found = candidates(conn, p, f"{a['question']}\n{a['situation'] or ''}", a["as_of"])
+        found, retrieval = candidates(
+            conn, p, f"{a['question']}\n{a['situation'] or ''}", a["as_of"], embedder
+        )
     snapshot = {
         "versions": sorted({str(c["version_id"]) for c in found}),
         "as_of": a["as_of"].isoformat(),
+        "retrieval": retrieval,
     }
+    if retrieval == "hybrid" and embedder is not None:
+        snapshot["embedding_model"] = embedder.config.model
     if not found:
         decision = core.decide([])
         return _done(

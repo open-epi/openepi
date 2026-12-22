@@ -60,8 +60,10 @@ and the facts it should ask for. Tags: `superseded`, `conditional_exception`, `c
 
 Without a model, the run measures `assessment_candidate_recall`: whether the expected provisions
 are among the candidates OpenEPI would place in the model's context (bar 90%, proposed). Case A16
-is a known miss: its question never names a privacy breach, and candidates come from keyword
-search only. With `--with-model` (about 17 more calls), each case runs as a full assessment and is
+is a known miss without embeddings: its question never names a privacy breach. When an embedding
+server is configured (`OPENEPI_EMBEDDINGS_URL`), the run embeds the corpus and also finds
+candidates by meaning; the report names the embedding model, so compare runs only with the same
+one. CI runs without embeddings. With `--with-model` (about 17 more calls), each case runs as a full assessment and is
 scored against 08 §3.3: requirement recall (80%), outcome accuracy (70%), correct abstention on
 `no_answer` cases (80%), over-abstention (at most 10%), version correctness (100%) and
 missing-facts recall (70%). Citing a provision the caller may not see counts as an access leak.

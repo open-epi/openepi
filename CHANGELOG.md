@@ -168,6 +168,10 @@ All notable changes to this project are documented here. The format follows
   and facts to ask for. Every run measures candidate recall; `--with-model` runs the assessments
   and scores requirement recall, outcome accuracy, abstention, version correctness and
   missing-facts recall, counting citations of hidden provisions as access leaks.
+- Assessment candidates by meaning: when an embedding server is configured, assessments also
+  find candidate provisions by semantic search (hybrid with keyword), and fall back to keyword
+  if the server is unavailable. The result's corpus snapshot records the retrieval and the
+  embedding model. The benchmark embeds its corpus when an embedding server is configured.
 
 ### Fixed
 

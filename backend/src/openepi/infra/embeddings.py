@@ -17,8 +17,10 @@ import urllib.request
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
 from openepi import __version__
+from openepi.infra.db import Conn
 
 MAX_INPUT_CHARS = 8_000  # a provision's text beyond this is truncated for embedding only
 
@@ -113,3 +115,24 @@ class EmbeddingClient:
 def to_pgvector(vector: Sequence[float]) -> str:
     """The text form pgvector accepts, e.g. '[0.1,0.2]'."""
     return "[" + ",".join(repr(float(x)) for x in vector) + "]"
+
+
+def embed_version(conn: Conn, client: EmbeddingClient, version_id: UUID) -> int:
+    """Embed the provisions of a parsed version that have no embedding for the client's model.
+    Returns how many were embedded."""
+    model = client.config.model
+    rows = conn.execute(
+        """SELECT ps.provision_id, ps.body FROM provision_search ps
+           WHERE ps.version_id = %s AND NOT EXISTS (
+               SELECT 1 FROM provision_embedding e WHERE e.provision_id = ps.provision_id AND e.model = %s)
+           ORDER BY ps.provision_id""",
+        (version_id, model),
+    ).fetchall()
+    vectors = client.embed_documents([r["body"] for r in rows])
+    for row, vector in zip(rows, vectors, strict=True):
+        conn.execute(
+            """INSERT INTO provision_embedding (provision_id, model, version_id, embedding)
+               VALUES (%s, %s, %s, %s::vector) ON CONFLICT DO NOTHING""",
+            (row["provision_id"], model, version_id, to_pgvector(vector)),
+        )
+    return len(rows)
