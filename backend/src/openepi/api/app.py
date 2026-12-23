@@ -103,6 +103,7 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
         jobs,
         model_calls,
         references,
+        reviews,
         search,
         statements,
         system,
@@ -117,4 +118,5 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
     app.include_router(model_calls.router)
     app.include_router(statements.router)
     app.include_router(assessments.router)
+    app.include_router(reviews.router)
     return app

@@ -36,6 +36,7 @@ TABLES = (
     "assessment",
     "assessment_result",
     "finding",
+    "review",
 )
 
 
@@ -221,4 +222,34 @@ def test_assessments_are_visible_to_the_asker_and_administrators_only(
             "VALUES (%s, %s, 'q', current_date)",
             (world.org_id, ids["reader"]),
         )
+    app_conn.rollback()
+
+
+def test_reviews_follow_their_subject_and_are_written_in_ones_own_name(
+    world: World, seeded: dict[str, uuid.UUID], app_conn: Conn
+) -> None:
+    ids = {
+        r["handle"]: r["id"]
+        for r in world.conn.execute("SELECT handle, id FROM principal WHERE org_id = %s", (world.org_id,))
+    }
+    [hr_statement] = [
+        r["id"]
+        for r in world.conn.execute(
+            "SELECT id FROM statement WHERE org_id = %s AND quote = 'Reviewed every year.'", (world.org_id,)
+        )
+    ]
+    insert = (
+        "INSERT INTO review (org_id, subject_kind, subject_id, reviewer_id, reviewer, verdict) "
+        "VALUES (%s, 'statement', %s, %s, 'user:x', 'confirmed')"
+    )
+    set_access_context(app_conn, world.org_id, False, [seeded["hr"]], ids["curator"])
+    app_conn.execute(insert, (world.org_id, hr_statement, ids["curator"]))
+    assert _counts(app_conn, world.org_id)["review"] == 1
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):  # in someone else's name
+        app_conn.execute(insert, (world.org_id, hr_statement, ids["reader"]))
+    app_conn.rollback()
+
+    set_access_context(app_conn, world.org_id, False, [seeded["finance"]], ids["outsider"])
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):  # a statement they cannot see
+        app_conn.execute(insert, (world.org_id, hr_statement, ids["outsider"]))
     app_conn.rollback()

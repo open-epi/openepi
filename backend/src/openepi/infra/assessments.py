@@ -164,6 +164,8 @@ def run(
     a = conn.execute("SELECT * FROM assessment WHERE id = %s", (assessment_id,)).fetchone()
     if a is None:
         return {"skipped": "assessment not found"}
+    if conn.execute("SELECT 1 FROM assessment_result WHERE assessment_id = %s", (assessment_id,)).fetchone():
+        return {"skipped": "assessment already answered"}  # results are written once
     p = load_principal(conn, a["principal_id"])
     if p is None:
         return _fail(conn, a, "the person who asked is disabled")

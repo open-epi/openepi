@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from openepi.api.deps import CurrentPrincipal, DbConn
 from openepi.core.assessment import AUTHORITY_NOTICE, Outcome
 from openepi.infra import assessments as store
+from openepi.infra import reviews
 
 router = APIRouter(prefix="/v1", tags=["assessments"])
 
@@ -69,8 +70,18 @@ def create_assessment(
 @router.get("/assessments/{assessment_id}", response_model=Assessment)
 def get_assessment(assessment_id: UUID, conn: DbConn, principal: CurrentPrincipal) -> dict[str, Any]:
     """An assessment you asked (administrators: any in the organization), with its result once
-    the job has finished. Findings are AI interpretation and unreviewed; rely on the quotes."""
+    the job has finished. Findings are AI interpretation; each shows its current human review
+    state. Rely on the quotes."""
     row = store.get(conn, principal, assessment_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "assessment not found")
-    return row | {"status": row["status"] or "pending", "result": row["envelope"]}
+    envelope = row["envelope"]
+    if envelope:  # the stored answer never changes; its findings' review state is current
+        ids = [UUID(i["finding_id"]) for i in envelope["items"]]
+        state = reviews.states(conn, principal.org_id, "finding", ids)
+        envelope = envelope | {
+            "items": [
+                i | {"review_state": state[UUID(i["finding_id"])]["review_state"]} for i in envelope["items"]
+            ]
+        }
+    return row | {"status": row["status"] or "pending", "result": envelope}

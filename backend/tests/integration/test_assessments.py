@@ -325,3 +325,10 @@ def test_with_embeddings_candidates_are_found_by_meaning(
         )
         env = world.client.get(f"/v1/assessments/{again}", headers=world.reader).json()["result"]
         assert env["provenance"]["corpus_snapshot"]["retrieval"] == "keyword"
+
+
+def test_an_answered_assessment_is_not_run_again(world: World) -> None:
+    aid = ask(world, world.reader)
+    first = run(world, aid, ScriptedLLM([]))
+    assert first["outcome"] == "insufficient_information"
+    assert run(world, aid, ScriptedLLM([])) == {"skipped": "assessment already answered"}
