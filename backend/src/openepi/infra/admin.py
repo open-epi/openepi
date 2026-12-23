@@ -11,7 +11,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from openepi.core.provenance import ActorType
-from openepi.infra import audit, auth
+from openepi.infra import accounts, audit, auth
 from openepi.infra.audit import Actor, AuditEvent
 from openepi.infra.db import Conn
 
@@ -114,3 +114,19 @@ def revoke_tokens(conn: Conn, org: UUID, handle: str) -> int:
         conn, org, CLI, AuditEvent("api_token.revoked", "principal", str(pid), data={"count": revoked})
     )
     return revoked
+
+
+def set_password(conn: Conn, org: UUID, handle: str, password: str) -> None:
+    try:
+        accounts.set_password(conn, principal_id(conn, org, handle), password, CLI)
+    except accounts.PasswordRefusedError as exc:
+        raise AdminError(str(exc)) from exc
+
+
+def unlock(conn: Conn, org: UUID, handle: str) -> None:
+    pid = principal_id(conn, org, handle)
+    conn.execute(
+        "UPDATE password_credential SET failed_attempts = 0, locked_until = NULL WHERE principal_id = %s",
+        (pid,),
+    )
+    audit.record(conn, org, CLI, AuditEvent("account.unlocked", "principal", str(pid)))

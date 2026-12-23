@@ -20,6 +20,7 @@ script. It is shown once and cannot be recovered.
 from __future__ import annotations
 
 import argparse
+import getpass
 import logging
 import sys
 from pathlib import Path
@@ -55,6 +56,15 @@ def _parser() -> argparse.ArgumentParser:
     p_add.add_argument("--service", action="store_true", help="a service identity, such as an AI agent")
     p_add.add_argument("--role", action="append", default=[], help="reader, reviewer, policy_owner or admin")
     p_add.add_argument("--group", action="append", default=[], help="access group slug")
+
+    p_pw = p_sub.add_parser(
+        "password", help="set a person's sign-in password, read from the terminal or standard input"
+    )
+    p_pw.add_argument("--org", required=True)
+    p_pw.add_argument("--handle", required=True)
+    p_unlock = p_sub.add_parser("unlock", help="clear a sign-in lockout after repeated wrong passwords")
+    p_unlock.add_argument("--org", required=True)
+    p_unlock.add_argument("--handle", required=True)
 
     token = sub.add_parser("token", help="API tokens").add_subparsers(dest="action", required=True)
     t_new = token.add_parser("create", help="prints a new token")
@@ -211,6 +221,16 @@ def _dataset_fetch(args: argparse.Namespace, settings: Settings) -> int:
     return 1 if problems else 0
 
 
+def _read_password() -> str:
+    """From the terminal (asked twice, not echoed) or one line of standard input; never argv."""
+    if sys.stdin.isatty():
+        first = getpass.getpass("New password: ")
+        if getpass.getpass("Repeat it: ") != first:
+            raise SystemExit("the passwords differ; nothing was changed")
+        return first
+    return sys.stdin.readline().rstrip("\r\n")
+
+
 def _admin_command(args: argparse.Namespace, dsn: str) -> None:
     from openepi.infra import admin
     from openepi.infra.db import connect
@@ -230,6 +250,12 @@ def _admin_command(args: argparse.Namespace, dsn: str) -> None:
         elif args.command == "group":
             admin.add_group(conn, admin.org_id(conn, args.org), args.slug, args.name)
             out.info("access group %s created", args.slug)
+        elif args.command == "principal" and args.action == "password":
+            admin.set_password(conn, admin.org_id(conn, args.org), args.handle, _read_password())
+            out.info("password set for %s; their sign-in sessions ended", args.handle)
+        elif args.command == "principal" and args.action == "unlock":
+            admin.unlock(conn, admin.org_id(conn, args.org), args.handle)
+            out.info("%s unlocked", args.handle)
         elif args.command == "principal":
             kind = "service" if args.service else "user"
             roles = tuple(args.role) or ("reader",)

@@ -20,6 +20,7 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "pyyaml>=6.0",
     "anthropic>=2.23,<3",
+    "argon2-cffi>=25.1",
 ]
 
 [project.optional-dependencies]
