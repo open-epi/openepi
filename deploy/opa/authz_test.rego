@@ -28,5 +28,10 @@ test_service_reads_with_narrowed_groups_and_roles if {
 test_service_may_not_write if {
 	d := authz with input as {"action": "upload_document", "principal": bot}
 	not d.allow
-	d.reason == "service accounts may not change documents or sources"
+	d.reason == "service accounts may not change documents or sources, or record reviews"
+}
+
+test_service_may_not_review if {
+	d := authz with input as {"action": "create_review", "principal": bot}
+	not d.allow
 }

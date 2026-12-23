@@ -172,9 +172,17 @@ All notable changes to this project are documented here. The format follows
   find candidate provisions by semantic search (hybrid with keyword), and fall back to keyword
   if the server is unavailable. The result's corpus snapshot records the retrieval and the
   embedding model. The benchmark embeds its corpus when an embedding server is configured.
+- Human review (backlog E8.1 to E8.3): `POST /v1/reviews` records a verdict (confirmed,
+  rejected, amended, needs policy owner) or a comment on a statement or an assessment finding;
+  `GET /v1/reviews/{kind}/{id}` returns its history and current state; `GET /v1/reviews` lists
+  one person's reviews. Reviews are append-only (the database refuses changes and deletions)
+  and readable by whoever can see the record. Decision authority is limited to policy owners,
+  on statements; refused attempts are audited. Statements and findings show their review state.
 
 ### Fixed
 
+- An assessment job run again after its result was stored failed on the duplicate result; it is
+  now skipped.
 - A superseded version with no recorded end date was treated as in effect on every later
   date. It now ends the day before the next version of its document takes effect (search,
   cross-reference resolution and evidence verification). Found by benchmark case S23.

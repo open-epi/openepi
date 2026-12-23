@@ -13,8 +13,9 @@ from pydantic import BaseModel, Field
 
 from openepi.api.deps import CurrentPrincipal, DbConn, require_role
 from openepi.core.provenance import ActorType
+from openepi.core.review import Authority, ReviewState
 from openepi.core.statements import StatementKind
-from openepi.infra import audit, jobs, matching
+from openepi.infra import audit, jobs, matching, reviews
 from openepi.infra import documents as docs
 from openepi.infra import statements as store
 from openepi.infra.audit import Actor, AuditEvent
@@ -62,7 +63,8 @@ class Statement(BaseModel):
     conditions: list[Condition]
     facets: Facets
     origin: Literal["ai_extracted"]
-    authority: Literal["machine_derived_unreviewed"] = "machine_derived_unreviewed"
+    review_state: ReviewState = Field(description="From human reviews; see GET /v1/reviews/statement/{id}")
+    authority: Authority = Field(description="machine_derived_unreviewed until a person confirms it")
     model_call_id: UUID
     version_id: UUID
     provision_id: UUID
@@ -131,15 +133,16 @@ def version_statements(
     ] = False,
     kind: StatementKind | None = None,
 ) -> dict[str, Any]:
-    """Statements from the latest extraction run that produced any. AI-extracted and unreviewed:
-    cite the quote and its location, not the restatement."""
+    """Statements from the latest extraction run that produced any. AI-extracted: cite the quote
+    and its location, not the restatement. Each carries its current human review state."""
     if docs.get_version(conn, principal, version_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "version not found")
     run = store.latest_run(conn, principal, version_id)
     if run is None:
         return {"run": None, "statements": []}
     rows = store.list_statements(conn, principal, run["id"], include_unverified=include_unverified, kind=kind)
-    return {"run": run, "statements": rows}
+    state = reviews.states(conn, principal.org_id, "statement", [r["id"] for r in rows])
+    return {"run": run, "statements": [r | state[r["id"]] for r in rows]}
 
 
 class ProvisionChange(BaseModel):

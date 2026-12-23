@@ -309,6 +309,27 @@ their evidence, missing information, potential conflicts, the sources considered
 call. It is machine-generated, unreviewed analysis, never a decision or an authorization. Only
 the person who asked, and administrators, can read an assessment.
 
+### Human review
+
+People judge what the model produced; the record itself never changes. Anyone who can see a
+statement or a finding can read its reviews and comment on it. Verdicts (`confirmed`,
+`rejected`, `amended` with corrected wording, `needs_policy_owner`) need the `reviewer`,
+`policy_owner` or `admin` role:
+
+```sh
+curl -s -X POST localhost:8080/v1/reviews -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"subject_kind": "statement", "subject_id": "'$STATEMENT'", "verdict": "confirmed"}'
+curl -s "localhost:8080/v1/reviews/statement/$STATEMENT" -H "$AUTH"   # history and current state
+curl -s "localhost:8080/v1/reviews?reviewer_id=$PERSON" -H "$AUTH"    # who reviewed what
+```
+
+Reviews are append-only; a record's `review_state` is its latest verdict, and statements and
+assessment findings show it. A confirmed record's `authority` becomes `human_reviewed`. Only a
+person with the `policy_owner` role can add `"decision_authority": true` to a verdict on a
+statement, which makes it an `organizational_decision`: OpenEPI records such decisions and never
+makes them. Refused attempts are audited. The example OPA policy refuses reviews by service
+accounts.
+
 ### Using Open Policy Agent (optional)
 
 OpenEPI works with or without [Open Policy Agent](https://www.openpolicyagent.org/) (OPA).
@@ -349,7 +370,7 @@ Actions are the API operation names: `me`, `create_source`, `list_sources`, `get
 `version_references`, `referenced_by`, `reference_problems`, `defined_terms`,
 `dated_statements`, `term_problems`, `version_injection_flags`, `injection_problems`,
 `update_source`, `list_model_calls`, `model_usage`, `extract_statements`, `version_statements`, `version_changes`,
-`create_assessment`, `get_assessment`.
+`create_assessment`, `get_assessment`, `create_review`, `review_history`, `list_reviews`.
 
 [`deploy/opa/authz.rego`](deploy/opa/authz.rego) is an example: service accounts (automation
 and AI agents) may read but not change documents, never act as administrators, and never see

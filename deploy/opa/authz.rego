@@ -12,10 +12,10 @@
 package openepi.authz
 
 # Service accounts (automation, AI agents) may read and cite evidence, but not change documents,
-# versions or sources.
+# versions or sources, and not record human reviews.
 service_writes := {
 	"create_source", "update_source", "upload_document", "fetch_document", "refetch_document",
-	"update_version", "extract_statements",
+	"update_version", "extract_statements", "create_review",
 }
 
 # Access groups whose content service accounts may not see, even when they are members.
@@ -30,7 +30,7 @@ denied if {
 	input.action in service_writes
 }
 
-reason := "service accounts may not change documents or sources" if denied
+reason := "service accounts may not change documents or sources, or record reviews" if denied
 
 # Narrow the groups of service accounts; people keep all of theirs (no `access_groups` key).
 access_groups := [g.slug |
