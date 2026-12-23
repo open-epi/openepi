@@ -1,13 +1,22 @@
 # SPDX-FileCopyrightText: 2026 OpenEPI contributors
 # SPDX-License-Identifier: CC0-1.0
+# Updates are grouped so that a week brings at most a few pull requests instead of one per package.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: uv
     directory: /backend
     schedule: {interval: weekly}
+    groups:
+      # Major Python updates stay in their own pull requests, so one that breaks holds up nothing else.
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: docker
     directory: /backend
     schedule: {interval: weekly}
