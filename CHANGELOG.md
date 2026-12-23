@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Web app, first screens (M3, E10.3): sign-in and sign-out, asking a question and the
+  assessment page (outcome, authority notice, missing information, conflicts, findings with
+  verified quotes and their review state). React and TypeScript built with Vite, typed from the
+  API's own schema (`openepi openapi`), served as static files by Caddy with a strict content
+  security policy; no Node.js runs in production. CI checks types, tests, the build, shipped
+  licences, known vulnerabilities and that the API types are current.
 - Planning documents, decision log and initial architecture decision records.
 - Project governance files: licence, contributing guide, code of conduct, security policy.
 - Engineering foundation (M1, part 1): Python package with configuration, ordered SQL

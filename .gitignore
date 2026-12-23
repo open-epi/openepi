@@ -16,7 +16,7 @@ dist/
 
 # Node
 node_modules/
-web/dist/
+frontend/dist/
 
 # Data fetched or produced locally
 datasets/**/downloads/

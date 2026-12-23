@@ -1,0 +1,47 @@
+/* SPDX-FileCopyrightText: 2026 OpenEPI contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+:root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1d2330;
+  background: #f6f7f9;
+  line-height: 1.5;
+}
+body { margin: 0; }
+main { max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+main.narrow { max-width: 24rem; }
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
+form { display: grid; gap: 1rem; }
+label { display: grid; gap: 0.25rem; font-weight: 600; }
+label.inline { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+input, textarea { font: inherit; padding: 0.5rem; border: 1px solid #b8bfcc; border-radius: 6px; background: #fff; }
+button { font: inherit; padding: 0.5rem 1rem; border: 0; border-radius: 6px; background: #2453a6; color: #fff; cursor: pointer; justify-self: start; }
+button:disabled { opacity: 0.6; cursor: default; }
+button.link { background: none; color: #2453a6; padding: 0; text-decoration: underline; }
+.hint, .optional { color: #5b6475; font-weight: normal; }
+.error { color: #a1221b; }
+nav.top { display: flex; gap: 1rem; align-items: center; padding: 0.75rem 1rem; background: #fff; border-bottom: 1px solid #dde1e8; }
+nav.top .brand { font-weight: 700; color: inherit; text-decoration: none; margin-right: auto; }
+.situation { white-space: pre-wrap; background: #fff; padding: 0.75rem; border-radius: 6px; }
+.pending { font-style: italic; }
+.outcome { display: flex; gap: 1rem; align-items: center; padding: 1rem; border-radius: 8px; border-left: 6px solid; background: #fff; }
+.outcome h2 { margin: 0; }
+.outcome p { margin: 0.25rem 0 0; }
+.outcome .symbol { font-size: 2rem; width: 2.5rem; text-align: center; }
+.tone-supported { border-color: #1f7a4d; }
+.tone-conditional { border-color: #b26a00; }
+.tone-inconsistent { border-color: #c2410c; }
+.tone-conflict { border-color: #a1221b; }
+.tone-insufficient { border-color: #5b6475; }
+.tone-review { border-color: #6d28d9; }
+.notice { font-size: 0.9rem; color: #5b6475; border: 1px dashed #b8bfcc; padding: 0.5rem 0.75rem; border-radius: 6px; }
+.finding { background: #fff; border: 1px solid #dde1e8; border-radius: 8px; padding: 1rem; margin: 0.75rem 0; }
+.finding header { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.applicability { font-weight: 700; }
+.labels { display: flex; gap: 0.5rem; }
+.label { font-size: 0.8rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: #eef1f6; }
+.label.verified { background: #e3f3ea; margin-left: 0.5rem; }
+.evidence { margin: 0.75rem 0 0; }
+.evidence blockquote { margin: 0; padding: 0.5rem 0.75rem; border-left: 4px solid #2453a6; background: #f1f5fc; }
+.evidence figcaption { font-size: 0.85rem; color: #5b6475; margin-top: 0.25rem; }
+.conditions { font-size: 0.9rem; }
