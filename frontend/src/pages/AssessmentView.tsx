@@ -1,12 +1,21 @@
 // SPDX-FileCopyrightText: 2026 OpenEPI contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useState } from "react";
-import { type Assessment, api, detail } from "../api/client";
+import { type Assessment, api, detail, type Schemas } from "../api/client";
 import { APPLICABILITY, type Envelope, type Finding, OUTCOMES } from "../envelope";
+import { REVIEW_ROLES, ReviewControls, VERDICT_TEXT } from "./ReviewControls";
 
 const POLL_MS = 1500;
 
-export function AssessmentView({ id, pollMs = POLL_MS }: { id: string; pollMs?: number }) {
+export function AssessmentView({
+  id,
+  roles = [],
+  pollMs = POLL_MS,
+}: {
+  id: string;
+  roles?: string[];
+  pollMs?: number;
+}) {
   const [assessment, setAssessment] = useState<Assessment | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,13 +66,13 @@ export function AssessmentView({ id, pollMs = POLL_MS }: { id: string; pollMs?: 
         </p>
       )}
       {assessment.status === "done" && assessment.result && (
-        <Result envelope={assessment.result as unknown as Envelope} />
+        <Result envelope={assessment.result as unknown as Envelope} canJudge={roles.some((r) => REVIEW_ROLES.includes(r))} />
       )}
     </main>
   );
 }
 
-function Result({ envelope }: { envelope: Envelope }) {
+function Result({ envelope, canJudge }: { envelope: Envelope; canJudge: boolean }) {
   const outcome = OUTCOMES[envelope.outcome];
   return (
     <>
@@ -118,7 +127,7 @@ function Result({ envelope }: { envelope: Envelope }) {
         <h2>Policy text that bears on it</h2>
         {envelope.items.length === 0 && <p>No verified policy text was found.</p>}
         {envelope.items.map((f) => (
-          <FindingCard key={f.finding_id} finding={f} />
+          <FindingCard key={f.finding_id} finding={f} canJudge={canJudge} />
         ))}
       </section>
 
@@ -137,7 +146,8 @@ function Result({ envelope }: { envelope: Envelope }) {
   );
 }
 
-function FindingCard({ finding }: { finding: Finding }) {
+function FindingCard({ finding, canJudge }: { finding: Finding; canJudge: boolean }) {
+  const [reviews, setReviews] = useState<Schemas["Review"][]>([]);
   return (
     <article className="finding">
       <header>
@@ -147,7 +157,7 @@ function FindingCard({ finding }: { finding: Finding }) {
             AI interpretation
           </span>
           <span className={`label review-${finding.review_state}`} title="Human review state">
-            {finding.review_state === "unreviewed" ? "Not reviewed" : finding.review_state.replace(/_/g, " ")}
+            {reviewLabel(finding.review_state, reviews)}
           </span>
         </span>
       </header>
@@ -161,7 +171,9 @@ function FindingCard({ finding }: { finding: Finding }) {
         <figure key={`${e.version_id}:${e.char_start}`} className="evidence">
           <blockquote>{e.quote}</blockquote>
           <figcaption>
-            {e.document_title}
+            <a href={`#/versions/${e.version_id}?at=${e.char_start}-${e.char_end}`} title="Show the quote in the document">
+              {e.document_title}
+            </a>
             {e.version_label ? `, version ${e.version_label}` : ""}
             {e.provision_heading ? `, ${e.provision_heading}` : ""}
             <span className="label verified" title="Code found these exact words in the document">
@@ -170,6 +182,23 @@ function FindingCard({ finding }: { finding: Finding }) {
           </figcaption>
         </figure>
       ))}
+      {reviews.map((r) => (
+        <p key={r.id} className="hint">
+          You {VERDICT_TEXT[r.verdict] ?? r.verdict} this{r.comment ? `: “${r.comment}”` : "."}
+        </p>
+      ))}
+      <ReviewControls
+        kind="finding"
+        subjectId={finding.finding_id}
+        canJudge={canJudge}
+        onReviewed={(r) => setReviews((rs) => [...rs, r])}
+      />
     </article>
   );
+}
+
+function reviewLabel(state: string, added: Schemas["Review"][]): string {
+  const last = [...added].reverse().find((r) => r.verdict !== "comment");
+  if (last) return `${VERDICT_TEXT[last.verdict]} by you`;
+  return state === "unreviewed" ? "Not reviewed" : state.replace(/_/g, " ");
 }

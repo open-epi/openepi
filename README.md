@@ -44,7 +44,8 @@ data model, security model, evaluation strategy and roadmap. See
 ## Try what exists so far
 
 The API covers ingestion, search, evidence, statements, relationships, cited assessments and
-review; the web app so far covers sign-in and assessments (see "Using the web app"). It needs
+review; the web app covers sign-in, assessments, browsing sources and evidence, and reviewing
+findings (see "Using the web app"). It needs
 Docker. The steps below start with ingestion: API-token sign-in, sources with access groups,
 upload of PDF, Word (.docx), HTML, Markdown and plain text, immutable versions, and parsing into
 canonical text and a provision tree.
@@ -382,10 +383,17 @@ text supports), the notice that it is not an authoritative decision, missing inf
 conflicts, and each finding with its verified quote, marked as an AI interpretation until
 someone reviews it. Asking needs a text-generation model (see "Choosing a model").
 
+Under Sources you can browse the sources, documents and versions you may see, and read a
+version's text under its provision headings; text that reads like an instruction to an AI is
+flagged. Each quote on an answer page links to its place in the document, highlighted. An
+evidence page (`#/evidence/<id>`) shows a recorded quote in its context and can check it again
+against the stored document. People with the reviewer, policy owner or admin role can confirm or
+reject a finding, or send it to a policy owner; anyone who can see it can comment. A review is
+added beside the finding, which never changes.
+
 The sign-in token is kept in the tab's session storage, so it ends when the tab closes or after
 `OPENEPI_SESSION_HOURS`. The page may load scripts and call the API only on its own origin, and
-it may not be framed. The other screens (sources and documents, evidence, the review queue) are
-next. To work on the app itself, see `frontend/` (`npm ci`, `npm run dev` with the API on port
+it may not be framed. A review queue is next. To work on the app itself, see `frontend/` (`npm ci`, `npm run dev` with the API on port
 8000, `npm test`); `npm run api-types` regenerates its types from the API's own schema.
 
 ### Tokens for scripts and agents
@@ -516,7 +524,7 @@ only point them at a disposable database.
 |---|---|---|
 | M1 Evidence spine | Versioned ingestion, provisions, access-controlled search, verifiable evidence, deterministic cross-references | Done |
 | M2 Structured intelligence | Statement extraction, relationships, cited assessments, review API, first benchmark vs RAG | Done (the comparison with a real model is still to run) |
-| M3 Reviewable MVP | Potential conflicts, OIDC, web UI, offline verifier, release criteria | In progress: sign-in and the assessment page |
+| M3 Reviewable MVP | Potential conflicts, OIDC, web UI, offline verifier, release criteria | In progress: web app (sign-in, assessments, sources, evidence, reviews) |
 
 ## Licence
 
