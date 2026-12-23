@@ -52,6 +52,10 @@ def can_see(conn: Conn, p: Principal, kind: str, subject_id: UUID) -> bool:
                 WHERE {_VISIBLE} AND st.id = %(id)s""",  # noqa: S608 - fixed SQL fragment
             _scope(p, id=subject_id),
         ).fetchone()
+    elif kind == "relationship":
+        from openepi.infra.relationships import get_link
+
+        row = get_link(conn, p, subject_id)
     else:
         row = conn.execute(
             """SELECT 1 FROM finding f JOIN assessment a ON a.id = f.assessment_id

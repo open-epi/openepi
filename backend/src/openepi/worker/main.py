@@ -134,6 +134,29 @@ def _extract_statements(conn: Conn, job: jobs.Job) -> dict[str, Any]:
     )
 
 
+@handler("relationships.infer")
+def _infer_relationships(conn: Conn, job: jobs.Job) -> dict[str, Any]:
+    """Infer implements, exception_to and assigns_responsibility links from a version (E6.3).
+
+    Runs once (no automatic retry: each attempt costs model calls). Candidates are chosen as the
+    person who asked, with what they can see when the job runs.
+    """
+    from uuid import UUID
+
+    from openepi.infra.relationships import infer_version
+
+    guard = get_settings().model_guard()
+    if guard is None:
+        return {"skipped": "text generation is off (OPENEPI_LLM_PROVIDER=none)"}
+    return infer_version(
+        conn,
+        guard,
+        UUID(str(job.payload["version_id"])),
+        UUID(str(job.payload["principal_id"])),
+        job_id=job.id,
+    )
+
+
 @handler("assessment.run")
 def _run_assessment(conn: Conn, job: jobs.Job) -> dict[str, Any]:
     """Answer an assessment (E5): candidates, the guarded model call, verification, outcome.

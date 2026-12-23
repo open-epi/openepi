@@ -82,6 +82,18 @@ baseline's citations whose quote is not in the excerpt it cites (OpenEPI removes
 before answering; `assessment_unverified_proposals` shows how often its model proposed one). The
 comparison is reported, not a CI bar: it is what the Day 60 decision reads (10 §2).
 
+### Inferred relationships (candidates always; links need a model)
+
+`relate` cases (L01 to L04) name a document, a caller and the links a careful reader would make
+from its provisions: `implements`, `exception_to` or `assigns_responsibility`, each with a few
+words from both provisions. `allow` lists links that are defensible but not required, and
+`must_not` lists documents nothing may link to (here, one the caller cannot see). Without a
+model the suite reports `relationship_candidate_recall`: whether each expected target reaches
+the model's context for its source provision. With `--with-model` it runs inference as the
+caller and reports `relationship_precision_inferred` (links that match `expect` or `allow`) and
+`relationship_recall_inferred`. Per 08 §3.2 these are reported separately and are not bars; a
+person should still judge a sample of the links a real model makes.
+
 ## SYN-ADV (adversarial suite)
 
 Short synthetic documents of the same fictional town that carry deliberate prompt-injection text:

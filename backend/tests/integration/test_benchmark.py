@@ -195,3 +195,46 @@ def test_the_baseline_is_scored_the_same_way_and_compared(migrated: str) -> None
     assert a01.details["baseline"]["citations"][0]["supported"] is False
     calls = weak.model["calls"] if weak.model else 0
     assert calls >= 2 * 17  # every case answered twice, each through the guardrails
+
+
+def test_inferred_relationships_are_scored_and_reported_not_judged(migrated: str) -> None:
+    from openepi.infra.llm import Completion
+    from openepi.infra.model_calls import ModelGuard
+    from tests.support.oracle_llm import OracleLLM
+
+    class Linker(OracleLLM):
+        """Links every focus to its first candidate as "implements", quoting real words."""
+
+        def _relate(self, content: str) -> Completion:
+            import json
+            import re
+
+            blocks = re.findall(
+                r'<(data-[0-9a-f]+) label="(\w+)" ref="([^"]+)">\n(.*?)\n</\1>', content, re.S
+            )
+            focus = next(t for _, label, _, t in blocks if label == "focus")
+            first = next(((r, t) for _, label, r, t in blocks if label == "candidate"), None)
+            links = [] if first is None else [{
+                "candidate": first[0], "type": "implements", "focus_quote": focus.split(".")[0][-30:].strip(),
+                "candidate_quote": first[1].split(".")[0][-30:].strip(), "rationale": "Shares a topic.",
+            }]  # fmt: skip
+            return Completion(json.dumps({"links": links}), self.provider, self.model, "end_turn",
+                              input_tokens=1, output_tokens=1)  # fmt: skip
+
+    suite = load(DEFAULT_SUITE)
+    with connect(migrated) as conn:
+        plain = run(conn, suite)
+        keyed = run(conn, suite, guard=ModelGuard(OracleLLM.for_suite(suite), external=True))  # type: ignore[arg-type]
+        eager = run(conn, suite, guard=ModelGuard(Linker.for_suite(suite), external=True))  # type: ignore[arg-type]
+    # Without a model: only whether each expected target reaches the model's context.
+    assert plain.metrics["relationship_candidate_recall"] == 1.0
+    assert "relationship_precision_inferred" not in plain.metrics
+    # A model that answers from the key: every expected link found, nothing wrong, no leak.
+    assert keyed.counts["relationship_recall_inferred"] == [2, 2]
+    assert keyed.metrics["relationship_precision_inferred"] == 1.0
+    # A model that links everything to its first candidate: precision drops; reported, not a bar.
+    assert eager.metrics["relationship_precision_inferred"] < 0.5, eager.counts
+    assert "relationship_precision_inferred" not in eager.bars
+    assert eager.metrics["access_leaks"] == 0  # hidden documents never reach the candidates
+    l04 = next(c for c in eager.cases if c.id == "L04")
+    assert not l04.passed and l04.details["links"]

@@ -285,6 +285,27 @@ in five synthetic documents, scored for recall, kind accuracy and quote verifica
 `python -m openepi.evaluation --with-model` (see [benchmarks](benchmarks/README.md)). No model
 has been scored on it yet.
 
+### Links between policies
+
+A model can suggest how provisions relate across documents: one `implements` another (a
+procedure step that carries out a policy requirement), makes an `exception_to` it, or
+`assigns_responsibility` for it. Policy owners and admins start it for a version:
+
+```sh
+curl -s -X POST "localhost:8080/v1/document-versions/$VERSION/relationships" -H "$AUTH"
+curl -s "localhost:8080/v1/document-versions/$VERSION/relationships" -H "$AUTH"   # from or to it
+curl -s "localhost:8080/v1/relationships/$LINK" -H "$AUTH"
+```
+
+For each provision, OpenEPI picks a few candidates: the provisions it references, then search
+hits from other documents. It picks them as the person who asked, so only what they can see
+is ever sent. Each provision with candidates costs one model call, through the same guardrails.
+Every link carries an exact quote from both provisions, and code finds both; a link whose quotes
+are not both found is dropped. Links are AI output (`origin: ai_inferred`): treat unreviewed
+ones as suggestions. They can be reviewed like statements (`"subject_kind": "relationship"`),
+and a link is shown only to someone who can see both of its provisions. References found in the
+text itself stay under `/v1/references`.
+
 ### Assessments
 
 Ask which policy text bears on a question, optionally with the facts of a case:

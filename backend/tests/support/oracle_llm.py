@@ -14,16 +14,18 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from openepi.core.evidence import normalize_quote
-from openepi.evaluation.suite import AssessCase, ExpectedStatement, Suite
+from openepi.evaluation.suite import AssessCase, ExpectedLink, ExpectedStatement, RelateCase, Suite
 from openepi.infra.llm import Completion, Message
 
 _BLOCK = re.compile(r'<(data-[0-9a-f]+) label="provision" ref="([^"]+)">\n(.*?)\n</\1>', re.DOTALL)
+_ANY_BLOCK = re.compile(r'<(data-[0-9a-f]+) label="(\w+)" ref="([^"]+)">\n(.*?)\n</\1>', re.DOTALL)
 
 
 @dataclass
 class OracleLLM:
     labels: list[ExpectedStatement]
     cases: list[AssessCase] = field(default_factory=list)
+    links: list[ExpectedLink] = field(default_factory=list)
     kind_of: Callable[[ExpectedStatement], str] = lambda label: label.kind
     provider: str = "oracle"
     model: str = "labels"
@@ -33,7 +35,8 @@ class OracleLLM:
     def for_suite(cls, suite: Suite, **kwargs: Any) -> OracleLLM:
         labels = [s for d in suite.corpus.documents for v in d.versions for s in (v.statements or [])]
         cases = [c for c in suite.cases.cases if isinstance(c, AssessCase)]
-        return cls(labels, cases, **kwargs)
+        links = [k for c in suite.cases.cases if isinstance(c, RelateCase) for k in c.expect]
+        return cls(labels, cases, links, **kwargs)
 
     def complete(
         self,
@@ -44,6 +47,8 @@ class OracleLLM:
         max_output_tokens: Any = None,
     ) -> Completion:
         self.calls += 1
+        if "links" in (json_schema or {}).get("properties", {}):
+            return self._relate(messages[0].content)
         if messages[0].content.startswith("Question: "):
             if "citations" in (json_schema or {}).get("properties", {}):
                 return self._baseline(messages[0].content)
@@ -60,6 +65,19 @@ class OracleLLM:
                         "facets": {"data_categories": [], "thresholds": [], "domains": []},
                     })  # fmt: skip
         return Completion(json.dumps({"statements": out}), self.provider, self.model, "end_turn",
+                          input_tokens=100, output_tokens=10)  # fmt: skip
+
+    def _relate(self, content: str) -> Completion:
+        """The expected links whose two quotes are in the focus and a candidate it was sent."""
+        blocks = [(label, ref, normalize_quote(text)) for _t, label, ref, text in _ANY_BLOCK.findall(content)]
+        focus = next(text for label, _ref, text in blocks if label == "focus")
+        out = [
+            {"candidate": ref, "type": k.type, "focus_quote": k.source_quote,
+             "candidate_quote": k.target_quote, "rationale": "From the key."}
+            for k in self.links if normalize_quote(k.source_quote) in focus
+            for label, ref, text in blocks if label == "candidate" and normalize_quote(k.target_quote) in text
+        ]  # fmt: skip
+        return Completion(json.dumps({"links": out}), self.provider, self.model, "end_turn",
                           input_tokens=100, output_tokens=10)  # fmt: skip
 
     def _case(self, content: str) -> tuple[AssessCase | None, list[tuple[str, str, str]]]:
