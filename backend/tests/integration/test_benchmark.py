@@ -184,6 +184,9 @@ def test_the_baseline_is_scored_the_same_way_and_compared(migrated: str) -> None
     # An overconfident baseline: unsupported citations, no abstention, OpenEPI ahead.
     assert weak.metrics["baseline_unsupported_citations"] == 1.0, weak.counts
     assert weak.metrics["baseline_correct_abstention"] == 0.0, weak.counts
+    # Its citations point at excerpts but quote nothing in them, so none counts towards recall.
+    # (Counting them made this test depend on which provision search ranked first.)
+    assert weak.metrics["baseline_requirement_recall"] == 0.0, weak.counts
     for name in ("requirement_recall", "correct_abstention", "unsupported_citations"):
         assert weak.comparison[name]["openepi_better"], (name, weak.comparison[name])
     assert weak.passed  # the comparison is reported, not a CI bar
