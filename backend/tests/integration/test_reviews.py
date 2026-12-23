@@ -183,4 +183,5 @@ def test_review_requests_are_validated(world: World) -> None:
     review(world, world.curator, sid, "amended", status=422)
     review(world, world.curator, sid, "confirmed", amended_text="x", status=422)
     review(world, world.curator, sid, "comment", status=422)
-    review(world, world.curator, sid, "confirmed", kind="relationship", status=422)
+    review(world, world.curator, sid, "confirmed", kind="document", status=422)
+    review(world, world.curator, sid, "confirmed", kind="relationship", status=404)  # a statement id

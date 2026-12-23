@@ -14,6 +14,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from openepi.core.assessment import Outcome
+from openepi.core.relationships import RelationshipType
 from openepi.core.statements import StatementKind
 
 Status = Literal[
@@ -169,8 +170,28 @@ class AssessCase(_Case):
     )
 
 
+class ExpectedLink(_Strict):
+    type: RelationshipType
+    source: Item = Field(description="The provision that implements, makes the exception or assigns")
+    target: Item
+    source_quote: str = Field(min_length=3, description="Words of the source provision showing the link")
+    target_quote: str = Field(min_length=3, description="Words of the target provision")
+
+
+class RelateCase(_Case):
+    """Inferred relationships from one version's provisions, found as `caller` (E6.3)."""
+
+    kind: Literal["relate"]
+    caller: str
+    doc: str
+    version: int | None = None
+    expect: list[ExpectedLink] = []  # links a careful reader would make
+    allow: list[ExpectedLink] = []  # defensible too: not required, not counted as wrong
+    must_not: list[Item] = []  # never a target (e.g. not visible to the caller)
+
+
 Case = Annotated[
-    SearchCase | QuoteCase | QualityCase | TermQualityCase | ReferencedByCase | AssessCase,
+    SearchCase | QuoteCase | QualityCase | TermQualityCase | ReferencedByCase | AssessCase | RelateCase,
     Field(discriminator="kind"),
 ]
 
@@ -224,6 +245,13 @@ def load(directory: Path) -> Suite:
             named = [n for i in c.expect for n in (i.doc, *i.defined_in)]
         elif isinstance(c, AssessCase):
             named = [i.doc for i in [*c.expect, *c.must_not]]
+        elif isinstance(c, RelateCase):
+            links = [*c.expect, *c.allow]
+            named = [
+                c.doc,
+                *(e.doc for k in links for e in (k.source, k.target)),
+                *(i.doc for i in c.must_not),
+            ]
         else:
             named = [c.document, *c.expect]
         unknown = set(named) - keys

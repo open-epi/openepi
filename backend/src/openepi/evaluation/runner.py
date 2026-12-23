@@ -29,11 +29,12 @@ from openepi.evaluation.suite import (
     QualityCase,
     QuoteCase,
     ReferencedByCase,
+    RelateCase,
     SearchCase,
     Suite,
     TermQualityCase,
 )
-from openepi.infra import assessments, auth, extraction
+from openepi.infra import assessments, auth, extraction, relationships
 from openepi.infra import documents as docs
 from openepi.infra import references as refs
 from openepi.infra import search as engine
@@ -43,7 +44,7 @@ from openepi.infra.db import Conn, set_access_context
 from openepi.infra.embeddings import EmbeddingClient, embed_version
 from openepi.infra.model_calls import ModelGuard
 from openepi.infra.parsers import ParseError, parse
-from openepi.infra.statements import extract_version
+from openepi.infra.statements import extract_version, load_provisions
 from openepi.infra.upload_safety import check_upload
 
 # Proposed MVP bars (planning/08 §3). `min` metrics must reach the value, `max` must not exceed it.
@@ -305,6 +306,8 @@ def run(
                     results.append(_term_quality(world, as_caller, case, add))
                 elif isinstance(case, AssessCase):
                     results.append(_assess(world, as_caller, case, guard, embedder, add, baseline))
+                elif isinstance(case, RelateCase):
+                    results.append(_relate(world, as_caller, case, guard, add))
                 else:
                     results.append(_referenced_by(world, as_caller, case, add))
             add("cases_passed", sum(r.passed for r in results), len(results))
@@ -834,6 +837,77 @@ def _baseline(
                       for i, ok in zip(case.expect, cited, strict=True) if not ok],
         "must_not_cited": wrong,
     }  # fmt: skip
+
+
+def _relate(
+    world: _World, as_caller: _AsCaller, case: RelateCase, guard: ModelGuard | None, add: Any
+) -> CaseResult:
+    """Candidates for each expected link (always); with a model, the inferred links scored against the key.
+
+    Precision and recall of inferred links are reported, not bars (08 §3.2: reported separately)."""
+    version_id = world.version_ids[(case.doc, case.version or world.latest(case.doc))]
+    caller = world.callers[case.caller]
+    _, provisions = load_provisions(world.conn, version_id)
+    own = {f.id: f for f in provisions}
+    info = _provision_info(world, [uuid.UUID(f.id) for f in provisions])
+    with as_caller(caller) as p:
+        cited = relationships.referenced(world.conn, p, version_id)
+        in_context = []
+        for link in case.expect:
+            sources = [pid for pid, row in info.items() if _matches(world, row, link.source)]
+            found = []
+            for pid in sources:
+                f = own[str(pid)]
+                found += relationships.candidates(
+                    world.conn, p, version_id, f.id, f.text, cited.get(f.id, [])
+                )
+            targets = _provision_info(world, [uuid.UUID(c["span"].provision_id) for c in found])
+            in_context.append(any(_matches(world, t, link.target) for t in targets.values()))
+    add("relationship_candidate_recall", sum(in_context), len(in_context))
+    details: dict[str, Any] = {
+        "not_in_context": [link.model_dump(exclude_none=True, include={"type", "source", "target"})
+                           for link, ok in zip(case.expect, in_context, strict=True) if not ok],
+    }  # fmt: skip
+    if guard is None:
+        return CaseResult(case.id, case.kind, case.tags, all(in_context), details)
+
+    summary = relationships.infer_version(world.conn, guard, version_id, caller.id)
+    rows = world.conn.execute(
+        "SELECT type, from_provision_id, to_provision_id FROM relationship WHERE run_id = %s",
+        (summary.get("run_id"),),
+    ).fetchall()
+    ends = _provision_info(world, [r[k] for r in rows for k in ("from_provision_id", "to_provision_id")])
+
+    def fits(row: dict[str, Any], link: Any) -> bool:
+        return (row["type"] == link.type and _matches(world, ends[row["from_provision_id"]], link.source)
+                and _matches(world, ends[row["to_provision_id"]], link.target))  # fmt: skip
+
+    correct = [any(fits(r, k) for k in case.expect + case.allow) for r in rows]
+    found_links = [any(fits(r, k) for r in rows) for k in case.expect]
+    leaks = [r for r in rows if _hit_any(world, ends[r["to_provision_id"]], case.must_not)]
+    add("relationship_precision_inferred", sum(correct), len(correct))
+    add("relationship_recall_inferred", sum(found_links), len(found_links))
+    if case.must_not:
+        add("access_leaks", len(leaks), 1)
+    details |= {
+        "run": {k: summary.get(k) for k in ("status", "calls", "links", "dropped")},
+        "links": [{"type": r["type"], "source": _where(world, ends[r["from_provision_id"]]),
+                   "target": _where(world, ends[r["to_provision_id"]]), "counted_correct": ok}
+                  for r, ok in zip(rows, correct, strict=True)],
+        "not_found": [k.model_dump(exclude_none=True, include={"type", "source", "target"})
+                      for k, ok in zip(case.expect, found_links, strict=True) if not ok],
+    }  # fmt: skip
+    return CaseResult(case.id, case.kind, case.tags, all(found_links) and all(correct) and not leaks, details)
+
+
+def _provision_info(world: _World, ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, Any]]:
+    """Document, label and version number of each provision, for matching against the key."""
+    rows = world.conn.execute(
+        """SELECT pr.id, pr.label, v.seq, v.document_id FROM provision pr
+           JOIN document_version v ON v.id = pr.version_id WHERE pr.id = ANY(%s)""",
+        (ids,),
+    ).fetchall()
+    return {r["id"]: r for r in rows}
 
 
 def _hit_any(world: _World, row: dict[str, Any], items: list[Any]) -> bool:

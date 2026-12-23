@@ -194,6 +194,13 @@ All notable changes to this project are documented here. The format follows
   outlive the token that made it), `GET /v1/tokens` lists yours and `DELETE /v1/tokens/{id}`
   revokes one. Operators get `--role`, `--group` and `--expires-days` on `openepi token create`,
   and `openepi token list`. All of it is audited.
+- Inferred relationships (backlog E6.3): `POST /v1/document-versions/{id}/relationships` has a
+  model propose `implements`, `exception_to` and `assigns_responsibility` links from each
+  provision to related provisions the requester can see (those it references, then search hits).
+  Code keeps only links whose quotes from both provisions are found. Links are `ai_inferred`,
+  reviewable, and shown only to someone who can see both ends (`GET /v1/document-versions/{id}/
+  relationships`, `GET /v1/relationships/{id}`). The benchmark gains `relate` cases with
+  candidate recall, and precision and recall of inferred links, reported but not judged.
 
 ### Fixed
 

@@ -11,7 +11,7 @@ from typing import Any, Literal
 Verdict = Literal["confirmed", "rejected", "amended", "needs_policy_owner", "comment"]
 ReviewState = Literal["unreviewed", "confirmed", "rejected", "amended", "needs_policy_owner"]
 Authority = Literal["machine_derived_unreviewed", "human_reviewed", "organizational_decision"]
-SubjectKind = Literal["statement", "finding"]
+SubjectKind = Literal["statement", "finding", "relationship"]
 
 REVIEWER_ROLES = ("reviewer", "policy_owner", "admin")  # may give a verdict; anyone who sees it may comment
 DECISION_ROLE = "policy_owner"  # the only role whose review can be an organizational decision
