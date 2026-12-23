@@ -11,6 +11,7 @@ the links of each version's latest run that stored any, and only links whose two
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -228,3 +229,22 @@ def latest_run(conn: Conn, p: Principal, version_id: UUID) -> dict[str, Any] | N
             LIMIT 1""",  # noqa: S608 - fixed SQL fragment
         _scope(p, version=version_id),
     ).fetchone()
+
+
+def queue(
+    conn: Conn, p: Principal, latest_verdict: str, states: Sequence[str], limit: int
+) -> list[dict[str, Any]]:
+    """Links for the review queue (see reviews.queue): both ends visible, the `from` version in
+    effect now, the latest verdict (a fixed SQL fragment from reviews) in `states`."""
+    return conn.execute(
+        f"""SELECT r.id, r.type AS detail, r.rationale AS text, r.from_quote AS quote,
+                   r.from_version_id AS version_id, r.from_start AS char_start, r.from_end AS char_end,
+                   fd.title AS document_title, fp.heading AS provision_heading,
+                   NULL::uuid AS assessment_id, COALESCE(lr.verdict, 'unreviewed') AS review_state,
+                   r.created_at, td.title AS to_document, tp.heading AS to_heading, r.to_quote
+            FROM relationship r
+            {_both_visible().replace("WHERE", latest_verdict + " WHERE", 1)}
+              AND fv.status = 'current' AND COALESCE(lr.verdict, 'unreviewed') = ANY(%(states)s)
+            ORDER BY r.created_at DESC, r.id LIMIT %(limit)s""",  # noqa: S608 - fixed SQL fragments
+        _scope(p, states=list(states), limit=limit),
+    ).fetchall()

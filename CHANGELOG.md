@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Review queue (M3, E10.4): `GET /v1/review-queue` lists statements, inferred links and
+  findings still waiting for a person (not reviewed, or sent to a policy owner), limited to
+  what the caller can see; the web app's Review page shows them with their quotes in place and
+  review buttons.
 - Web app, more screens (M3, E10.1, E10.2, part of E10.4): browse sources, documents and
   versions; read a version's text by provision, with suspected instructions to AI flagged and a
   quote highlighted in place; an evidence page that re-checks a quote on request; and reviewing

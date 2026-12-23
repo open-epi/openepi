@@ -160,3 +160,59 @@ def states(conn: Conn, org_id: UUID, kind: str, ids: Sequence[UUID]) -> dict[UUI
             "review_count": len(grouped.get(subject, [])),
         }
     return out
+
+
+# The review queue (E10.4): machine-derived records still waiting for a person, newest first.
+# Only what the caller can see, and only what readers are shown elsewhere: statements and links
+# from each version's latest run, statements whose quote was verified, and versions in effect now.
+
+OPEN_STATES = ("unreviewed", "needs_policy_owner")
+
+_LATEST_VERDICT = """LEFT JOIN LATERAL (
+        SELECT rv.verdict FROM review rv
+        WHERE rv.org_id = %(org)s AND rv.subject_kind = '{kind}' AND rv.subject_id = {subject}
+          AND rv.verdict <> 'comment'
+        ORDER BY rv.created_at DESC, rv.id DESC LIMIT 1) lr ON true"""
+
+_QUEUE_SQL = {
+    "statement": f"""
+        SELECT st.id, st.kind AS detail, st.text, st.quote, st.version_id, st.char_start, st.char_end,
+               d.title AS document_title, pr.heading AS provision_heading, NULL::uuid AS assessment_id,
+               COALESCE(lr.verdict, 'unreviewed') AS review_state, st.created_at
+        FROM statement st
+        JOIN provision pr ON pr.id = st.provision_id
+        JOIN document_version v ON v.id = st.version_id
+        JOIN document d ON d.id = v.document_id
+        JOIN source s ON s.id = d.source_id
+        {_LATEST_VERDICT.format(kind="statement", subject="st.id")}
+        WHERE {_VISIBLE} AND v.status = 'current' AND st.quote_verified
+          AND st.run_id = (SELECT r.id FROM statement_run r WHERE r.version_id = st.version_id
+                           ORDER BY (r.statements > 0) DESC, r.created_at DESC LIMIT 1)
+          AND COALESCE(lr.verdict, 'unreviewed') = ANY(%(states)s)
+        ORDER BY st.created_at DESC, st.id LIMIT %(limit)s""",  # noqa: S608 - fixed SQL fragments
+    "finding": f"""
+        SELECT f.id, f.applicability AS detail, f.text, f.quote, f.version_id, f.char_start, f.char_end,
+               d.title AS document_title, pr.heading AS provision_heading, a.id AS assessment_id,
+               COALESCE(lr.verdict, 'unreviewed') AS review_state, a.created_at
+        FROM finding f
+        JOIN assessment a ON a.id = f.assessment_id
+        JOIN provision pr ON pr.id = f.provision_id
+        JOIN document_version v ON v.id = f.version_id
+        JOIN document d ON d.id = v.document_id
+        {_LATEST_VERDICT.format(kind="finding", subject="f.id")}
+        WHERE a.org_id = %(org)s AND (%(admin)s OR a.principal_id = %(me)s)
+          AND COALESCE(lr.verdict, 'unreviewed') = ANY(%(states)s)
+        ORDER BY a.created_at DESC, f.ordinal LIMIT %(limit)s""",  # noqa: S608 - fixed SQL fragments
+}
+
+
+def queue(
+    conn: Conn, p: Principal, kind: str, states: Sequence[str] = OPEN_STATES, limit: int = 50
+) -> list[dict[str, Any]]:
+    """Records of one kind whose current review state is one of `states`, newest first."""
+    limit = max(1, min(limit, MAX_LIMIT))
+    if kind == "relationship":
+        from openepi.infra.relationships import queue as links
+
+        return links(conn, p, _LATEST_VERDICT.format(kind="relationship", subject="r.id"), states, limit)
+    return conn.execute(_QUEUE_SQL[kind], _scope(p, me=p.id, states=list(states), limit=limit)).fetchall()

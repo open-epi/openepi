@@ -106,3 +106,39 @@ def list_reviews(
 ) -> list[dict[str, Any]]:
     """Who reviewed what: one person's reviews, newest first, of records you can see."""
     return store.by_reviewer(conn, principal, reviewer_id or principal.id, limit)
+
+
+class QueueItem(BaseModel):
+    subject_kind: SubjectKind
+    id: UUID = Field(description="The record's id: pass it as subject_id when reviewing")
+    detail: str = Field(description="Statement kind, a finding's applicability, or the link type")
+    text: str = Field(description="What the model produced: the statement, finding or rationale")
+    quote: str
+    version_id: UUID
+    char_start: int | None
+    char_end: int | None
+    document_title: str
+    provision_heading: str | None
+    assessment_id: UUID | None = Field(description="For a finding, the assessment it belongs to")
+    to_document: str | None = None
+    to_heading: str | None = None
+    to_quote: str | None = None
+    review_state: ReviewState
+    created_at: datetime
+
+
+@router.get("/review-queue", response_model=list[QueueItem])
+def review_queue(
+    conn: DbConn,
+    principal: CurrentPrincipal,
+    kind: Annotated[SubjectKind, Query(description="Which records")] = "statement",
+    state: Annotated[
+        list[ReviewState] | None,
+        Query(description="Current review states to include; default unreviewed and needs_policy_owner"),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=store.MAX_LIMIT)] = 50,
+) -> list[dict[str, Any]]:
+    """Machine-derived records waiting for a person, newest first: statements and links from each
+    current version's latest run, and findings of assessments you can see."""
+    rows = store.queue(conn, principal, kind, tuple(state or store.OPEN_STATES), limit)
+    return [{"subject_kind": kind} | dict(r) for r in rows]
