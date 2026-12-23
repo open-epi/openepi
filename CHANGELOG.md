@@ -188,6 +188,13 @@ All notable changes to this project are documented here. The format follows
   password as an argument. Five wrong passwords lock the account for 15 minutes
   (`openepi principal unlock`). Every refusal gets the same answer and is audited with its reason.
 
+- Scoped API tokens (backlog E9.3): a token can be limited to some of its principal's roles and
+  access groups; limits only narrow and are applied at every request. `POST /v1/tokens` makes a
+  token for a script or an agent (it always expires, at most `OPENEPI_TOKEN_MAX_DAYS`, and may not
+  outlive the token that made it), `GET /v1/tokens` lists yours and `DELETE /v1/tokens/{id}`
+  revokes one. Operators get `--role`, `--group` and `--expires-days` on `openepi token create`,
+  and `openepi token list`. All of it is audited.
+
 ### Fixed
 
 - The plain RAG baseline's requirement recall counted citations whose quote was not in the cited

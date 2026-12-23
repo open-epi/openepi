@@ -108,6 +108,7 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
         search,
         statements,
         system,
+        tokens,
     )
 
     app.include_router(system.router)
@@ -121,4 +122,5 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
     app.include_router(assessments.router)
     app.include_router(reviews.router)
     app.include_router(accounts.router)
+    app.include_router(tokens.router)
     return app

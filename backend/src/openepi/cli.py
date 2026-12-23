@@ -6,7 +6,8 @@
     openepi bootstrap --org SLUG --name NAME --admin HANDLE
     openepi group add --org SLUG --slug SLUG --name NAME
     openepi principal add --org SLUG --handle H [--service] --role R ... [--group G ...]
-    openepi token create --org SLUG --handle H --name NAME
+    openepi token create --org SLUG --handle H --name NAME [--role R ...] [--group G ...] [--expires-days N]
+    openepi token list --org SLUG --handle H
     openepi token revoke --org SLUG --handle H
     openepi embed backfill
     openepi llm show | check
@@ -71,6 +72,12 @@ def _parser() -> argparse.ArgumentParser:
     t_new.add_argument("--org", required=True)
     t_new.add_argument("--handle", required=True)
     t_new.add_argument("--name", required=True, help="what the token is for")
+    t_new.add_argument("--role", action="append", help="limit the token to this role (repeatable)")
+    t_new.add_argument("--group", action="append", help="limit the token to this access group (repeatable)")
+    t_new.add_argument("--expires-days", type=int, help="days until the token expires (default: never)")
+    t_list = token.add_parser("list", help="a principal's tokens, without the tokens themselves")
+    t_list.add_argument("--org", required=True)
+    t_list.add_argument("--handle", required=True)
     t_rev = token.add_parser("revoke", help="revokes every token of a principal")
     t_rev.add_argument("--org", required=True)
     t_rev.add_argument("--handle", required=True)
@@ -264,7 +271,15 @@ def _admin_command(args: argparse.Namespace, dsn: str) -> None:
             )
             out.info("%s %s created with roles %s", kind, args.handle, ", ".join(roles))
         elif args.command == "token" and args.action == "create":
-            print(admin.issue_token(conn, admin.org_id(conn, args.org), args.handle, args.name))
+            print(
+                admin.issue_token(
+                    conn, admin.org_id(conn, args.org), args.handle, args.name,
+                    roles=args.role, groups=args.group, expires_days=args.expires_days,
+                )
+            )  # fmt: skip
+        elif args.command == "token" and args.action == "list":
+            for t in admin.list_tokens(conn, admin.org_id(conn, args.org), args.handle):
+                print(t)
         elif args.command == "token" and args.action == "revoke":
             n = admin.revoke_tokens(conn, admin.org_id(conn, args.org), args.handle)
             out.info("%d token(s) revoked", n)

@@ -351,6 +351,27 @@ counts too. Every refusal gets the same answer, so a caller cannot tell an unkno
 wrong password or a locked account; the audit log records which it was. Service identities
 cannot have passwords. Limiting requests per address is left to the reverse proxy.
 
+### Tokens for scripts and agents
+
+Give a script or an AI agent a token that can do less than you can, and that expires:
+
+```sh
+curl -s -X POST localhost:8080/v1/tokens -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"name": "nightly export", "expires_in_days": 30, "roles": ["reader"], "access_groups": ["hr"]}'
+curl -s localhost:8080/v1/tokens -H "$AUTH"                     # your tokens, never the secrets
+curl -s -X DELETE "localhost:8080/v1/tokens/$TOKEN_ID" -H "$AUTH"  # revoke one
+```
+
+A token made this way always expires (at most `OPENEPI_TOKEN_MAX_DAYS`, default 90) and may not
+outlive the token that made it. Its roles and access groups must be ones you have on that
+request; leave them out to get exactly what you have now. So a limited token can only make
+tokens as limited, or more. Limits are applied at every request and only ever narrow: if you lose
+a role or a group, every token of yours loses it too. Operators can do the same with
+`openepi token create ... --role reader --group hr --expires-days 30` and see a principal's
+tokens with `openepi token list`. Revoking a token does not revoke tokens it made; `openepi token
+revoke` revokes all of a principal's tokens. Work already queued (such as a URL fetch) runs with
+the principal's own access, after the request that queued it was checked with the token's.
+
 ### Using Open Policy Agent (optional)
 
 OpenEPI works with or without [Open Policy Agent](https://www.openpolicyagent.org/) (OPA).
@@ -426,7 +447,8 @@ docker compose run --rm -v "$PWD/manifest.yaml:/m.yaml:ro" api \
 
 Other operator commands: `openepi group add`, `openepi principal add` (people or service
 identities such as AI agents, with roles and access groups), `openepi principal password` and
-`openepi principal unlock`, `openepi token create` and `openepi token revoke`. Run `openepi --help` inside the container for details.
+`openepi principal unlock`, `openepi token create`, `openepi token list` and
+`openepi token revoke`. Run `openepi --help` inside the container for details.
 
 The API documentation is served at <http://localhost:8080/v1/docs>. Uploaded files are kept
 in the `files` volume, named by their SHA-256; back it up together with the database.
