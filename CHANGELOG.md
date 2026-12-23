@@ -181,6 +181,12 @@ All notable changes to this project are documented here. The format follows
 - Plain RAG baseline (backlog E11.3): `python -m openepi.evaluation --with-model --baseline`
   answers every assessment case a second time with the same model, corpus and search but none
   of OpenEPI's verification, scores it by the same rules and reports both side by side.
+- Local sign-in accounts (backlog E9.1): `POST /v1/auth/sign-in` exchanges a person's password
+  for a token that expires (`OPENEPI_SESSION_HOURS`, default 12); `POST /v1/auth/sign-out` and
+  `POST /v1/auth/password`. Passwords are stored only as Argon2id hashes (new dependency:
+  argon2-cffi, MIT) and set by operators with `openepi principal password`, which never takes the
+  password as an argument. Five wrong passwords lock the account for 15 minutes
+  (`openepi principal unlock`). Every refusal gets the same answer and is audited with its reason.
 
 ### Fixed
 

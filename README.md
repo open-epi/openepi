@@ -330,6 +330,27 @@ statement, which makes it an `organizational_decision`: OpenEPI records such dec
 makes them. Refused attempts are audited. The example OPA policy refuses reviews by service
 accounts.
 
+### Signing in with a password
+
+People can sign in with a password instead of being handed a token. An operator sets the
+password; it is read from the terminal (or one line of standard input), never from the command
+line, and only an Argon2id hash is stored:
+
+```sh
+docker compose run --rm api openepi principal password --org example --handle dana
+curl -s -X POST localhost:8080/v1/auth/sign-in -H 'Content-Type: application/json' \
+  -d '{"org": "example", "handle": "dana", "password": "…"}'   # returns a token and its expiry
+```
+
+The token works like any other and expires after `OPENEPI_SESSION_HOURS` (default 12).
+`POST /v1/auth/sign-out` ends it; `POST /v1/auth/password` changes your own password and ends
+all your sign-in sessions, but not tokens an operator issued. Passwords need at least 12
+characters and may not contain the handle. Five wrong passwords in a row lock the account for
+15 minutes (`openepi principal unlock` clears it); a wrong current password when changing it
+counts too. Every refusal gets the same answer, so a caller cannot tell an unknown handle from a
+wrong password or a locked account; the audit log records which it was. Service identities
+cannot have passwords. Limiting requests per address is left to the reverse proxy.
+
 ### Using Open Policy Agent (optional)
 
 OpenEPI works with or without [Open Policy Agent](https://www.openpolicyagent.org/) (OPA).
@@ -404,8 +425,8 @@ docker compose run --rm -v "$PWD/manifest.yaml:/m.yaml:ro" api \
 ```
 
 Other operator commands: `openepi group add`, `openepi principal add` (people or service
-identities such as AI agents, with roles and access groups), `openepi token create` and
-`openepi token revoke`. Run `openepi --help` inside the container for details.
+identities such as AI agents, with roles and access groups), `openepi principal password` and
+`openepi principal unlock`, `openepi token create` and `openepi token revoke`. Run `openepi --help` inside the container for details.
 
 The API documentation is served at <http://localhost:8080/v1/docs>. Uploaded files are kept
 in the `files` volume, named by their SHA-256; back it up together with the database.

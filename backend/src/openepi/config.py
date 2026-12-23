@@ -39,6 +39,9 @@ class Settings(BaseSettings):
         "logs in as a role without ownership or BYPASSRLS.",
     )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    session_hours: int = Field(
+        default=12, ge=1, le=24 * 30, description="How long a token from a password sign-in lasts."
+    )
     worker_id: str = "worker-1"
     worker_poll_seconds: float = Field(default=5.0, gt=0)
     job_stale_after_seconds: int = Field(default=120, ge=10)

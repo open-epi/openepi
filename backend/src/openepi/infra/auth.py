@@ -29,6 +29,7 @@ class Principal:
     kind: str
     roles: frozenset[str]
     access_groups: frozenset[UUID]
+    token_id: UUID | None = None  # the token this request came with, if any
 
     @property
     def is_admin(self) -> bool:
@@ -42,13 +43,18 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_token(conn: Conn, principal_id: UUID, name: str, expires_at: datetime | None = None) -> str:
-    """Create a token and return it. It is shown once and cannot be recovered."""
+def create_token(
+    conn: Conn, principal_id: UUID, name: str, expires_at: datetime | None = None, kind: str = "issued"
+) -> str:
+    """Create a token and return it. It is shown once and cannot be recovered.
+
+    ``kind`` is "issued" (by an operator) or "session" (from a password sign-in; must expire).
+    """
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
     conn.execute(
-        """INSERT INTO api_token (principal_id, name, prefix, token_sha256, expires_at)
-           VALUES (%s, %s, %s, %s, %s)""",
-        (principal_id, name, token[: len(TOKEN_PREFIX) + 6], _digest(token), expires_at),
+        """INSERT INTO api_token (principal_id, name, prefix, token_sha256, expires_at, kind)
+           VALUES (%s, %s, %s, %s, %s, %s)""",
+        (principal_id, name, token[: len(TOKEN_PREFIX) + 6], _digest(token), expires_at, kind),
     )
     return token
 
@@ -63,7 +69,7 @@ def authenticate(conn: Conn, token: str) -> Principal | None:
            WHERE t.token_sha256 = %s AND t.principal_id = p.id
              AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())
              AND NOT p.disabled
-           RETURNING p.id, p.org_id, p.handle, p.kind, p.roles""",
+           RETURNING p.id, p.org_id, p.handle, p.kind, p.roles, t.id AS token_id""",
         (_digest(token),),
     ).fetchone()
     return None if row is None else _principal(conn, row)
@@ -89,6 +95,7 @@ def _principal(conn: Conn, row: dict[str, Any]) -> Principal:
         kind=row["kind"],
         roles=frozenset(row["roles"]),
         access_groups=frozenset(g["access_group_id"] for g in groups),
+        token_id=row.get("token_id"),
     )
 
 

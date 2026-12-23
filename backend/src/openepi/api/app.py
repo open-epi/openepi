@@ -97,6 +97,7 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
 
     app.include_router(v1)
     from openepi.api import (
+        accounts,
         assessments,
         documents,
         evidence,
@@ -119,4 +120,5 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool[Conn] | No
     app.include_router(statements.router)
     app.include_router(assessments.router)
     app.include_router(reviews.router)
+    app.include_router(accounts.router)
     return app
