@@ -36,7 +36,15 @@ def main(argv: list[str] | None = None) -> int:
         help="also extract statements and run the assessment cases with the configured model, and score "
         "them (sends the corpus to the model and costs tokens)",
     )
+    parser.add_argument(
+        "--baseline",
+        action="store_true",
+        help="with --with-model, also answer every assessment case with a plain RAG baseline (same model, "
+        "corpus and search) and compare (about as many calls again)",
+    )
     args = parser.parse_args(argv)
+    if args.baseline and not args.with_model:
+        parser.error("--baseline needs --with-model")
     settings = get_settings()
     suite = load(args.suite)
     guard = None
@@ -51,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
             app_role=settings.db_app_role or None,
             guard=guard,
             embedder=settings.embedding_client(),
+            baseline=args.baseline,
         )
     markdown = fmt.to_markdown(report)
     if args.out:

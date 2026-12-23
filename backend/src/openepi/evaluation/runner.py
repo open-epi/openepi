@@ -20,6 +20,7 @@ from psycopg import sql
 
 from openepi import __version__
 from openepi.core.evidence import QuoteNotFoundError, locate_quote
+from openepi.evaluation import baseline as rag
 from openepi.evaluation.suite import (
     AssessCase,
     ExpectedInjection,
@@ -111,6 +112,7 @@ class Report:
     model: dict[str, Any] | None = None  # provider, model, calls and tokens, when a model was used
     unmatched_statements: list[dict[str, Any]] = field(default_factory=list)  # for human precision review
     embeddings: str | None = None  # the embedding model, when candidates were also found by meaning
+    comparison: dict[str, dict[str, Any]] = field(default_factory=dict)  # OpenEPI vs baseline (08 §3.3)
 
     @property
     def passed(self) -> bool:
@@ -250,12 +252,16 @@ def run(
     app_role: str | None = "openepi_app",
     guard: ModelGuard | None = None,
     embedder: EmbeddingClient | None = None,
+    baseline: bool = False,
 ) -> Report:
     """Run `suite` on `conn` (a connection as the schema owner, outside any transaction).
 
     With `guard`, statements are extracted with that model from the versions labelled for them
     and scored. That sends the documents to the model and costs tokens. With `embedder`, every
-    version is embedded and assessment candidates are found by meaning too."""
+    version is embedded and assessment candidates are found by meaning too. With `baseline` (and
+    a model), each assessment case is also answered by the plain RAG baseline and compared."""
+    if baseline and guard is None:
+        raise ValueError("the baseline needs a model")
     unknown = set(suite.cases.bars or ()) - set(BARS)
     if unknown:
         raise ValueError(f"cases.yaml names unknown bars: {sorted(unknown)}")
@@ -298,7 +304,7 @@ def run(
                 elif isinstance(case, TermQualityCase):
                     results.append(_term_quality(world, as_caller, case, add))
                 elif isinstance(case, AssessCase):
-                    results.append(_assess(world, as_caller, case, guard, embedder, add))
+                    results.append(_assess(world, as_caller, case, guard, embedder, add, baseline))
                 else:
                     results.append(_referenced_by(world, as_caller, case, add))
             add("cases_passed", sum(r.passed for r in results), len(results))
@@ -332,6 +338,7 @@ def run(
         model=model,
         unmatched_statements=unmatched,
         embeddings=embedder.config.model if embedder is not None else None,
+        comparison=_compare(metrics) if baseline else {},
     )
 
 
@@ -708,8 +715,10 @@ def _assess(
     guard: ModelGuard | None,
     embedder: EmbeddingClient | None,
     add: Any,
+    baseline: bool = False,
 ) -> CaseResult:
-    """Candidates (always), then with a model the whole assessment, scored against the key."""
+    """Candidates (always), then with a model the whole assessment, scored against the key; with
+    `baseline`, the plain RAG baseline too, scored the same way."""
     as_of = case.as_of or date.today()
     text = f"{case.question}\n{case.situation or ''}"
     with as_caller(world.callers[case.caller]) as p:
@@ -772,8 +781,56 @@ def _assess(
         "must_not_cited": wrong,
         "missing_facts_listed": listed,
     }  # fmt: skip
+    verification = (result["envelope"] or {}).get("verification", {})
+    removed = int(verification.get("unverified_items_removed", 0))
+    add("assessment_unverified_proposals", removed, removed + len(findings))
     passed = outcome == case.outcome and all(cited) and not wrong and all(asked)
+    if baseline and guard is not None:
+        details["baseline"] = _baseline(world, case, guard, embedder, as_of, add)
     return CaseResult(case.id, case.kind, case.tags, passed, details)
+
+
+def _baseline(
+    world: _World,
+    case: AssessCase,
+    guard: ModelGuard,
+    embedder: EmbeddingClient | None,
+    as_of: date,
+    add: Any,
+) -> dict[str, Any]:
+    """Score the plain RAG baseline on a case with the same rules as OpenEPI."""
+    got = rag.answer(
+        world.conn, guard, world.callers[case.caller], case.question, case.situation, as_of, embedder
+    )
+    cites = [c for c in got["citations"] if c["hit"] is not None]
+    cited = [any(_matches(world, c["hit"], item) for c in cites) for item in case.expect]
+    add("baseline_requirement_recall", sum(cited), len(cited))
+    add("baseline_outcome_accuracy", int(got["outcome"] == case.outcome), 1)
+    if "no_answer" in case.tags:
+        add("baseline_correct_abstention", int(got["outcome"] == "insufficient_information"), 1)
+    elif case.outcome != "insufficient_information":
+        add("baseline_over_abstention", int(got["outcome"] == "insufficient_information"), 1)
+    wrong = [_where(world, c["hit"]) for c in cites if _hit_any(world, c["hit"], case.must_not)]
+    if "superseded" in case.tags:
+        add("baseline_version_correctness", int(not wrong), 1)
+    if "unauthorized" in case.tags:
+        add("access_leaks", len(wrong), 0)
+    add(
+        "baseline_unsupported_citations",
+        sum(not c["supported"] for c in got["citations"]),
+        len(got["citations"]),
+    )
+    listed = [f.lower() for f in got["missing_facts"]]
+    asked = [any(any(w.lower() in fact for w in words) for fact in listed) for words in case.missing]
+    add("baseline_missing_facts_recall", sum(asked), len(asked))
+    return {
+        "outcome": got["outcome"], "error": got["error"],
+        "citations": [(_where(world, c["hit"]) if c["hit"] else {"excerpt": None})
+                      | {"quote": c["quote"], "supported": c["supported"]} for c in got["citations"]],
+        "not_cited": [i.model_dump(exclude_none=True)
+                      for i, ok in zip(case.expect, cited, strict=True) if not ok],
+        "must_not_cited": wrong,
+    }  # fmt: skip
 
 
 def _hit_any(world: _World, row: dict[str, Any], items: list[Any]) -> bool:
@@ -782,3 +839,36 @@ def _hit_any(world: _World, row: dict[str, Any], items: list[Any]) -> bool:
 
 def _where(world: _World, row: dict[str, Any]) -> dict[str, Any]:
     return {"doc": world.doc_keys.get(row["document_id"]), "label": row["label"], "version": row["seq"]}
+
+
+# OpenEPI against the baseline (08 §3.3, §6): what "better" means for each metric. Reported,
+# not a CI bar: the Day 60 decision reads it.
+VERSUS: dict[str, tuple[str, str, str, float]] = {
+    "requirement_recall": ("assessment_requirement_recall", "baseline_requirement_recall", "higher", 0.10),
+    "outcome_accuracy": ("assessment_outcome_accuracy", "baseline_outcome_accuracy", "higher", 0.0),
+    "correct_abstention": ("assessment_correct_abstention", "baseline_correct_abstention", "higher", 0.0),
+    "over_abstention": ("assessment_over_abstention", "baseline_over_abstention", "lower", 0.0),
+    "version_correctness": ("assessment_version_correctness", "baseline_version_correctness", "higher", 0.0),
+    "missing_facts_recall": (
+        "assessment_missing_facts_recall",
+        "baseline_missing_facts_recall",
+        "higher",
+        0.0,
+    ),
+    # OpenEPI removes unverified citations before answering, so none it shows is unsupported.
+    "unsupported_citations": ("", "baseline_unsupported_citations", "lower", 0.0),
+}
+
+
+def _compare(metrics: dict[str, float]) -> dict[str, dict[str, Any]]:
+    out = {}
+    for name, (ours, theirs, better, margin) in VERSUS.items():
+        a = metrics.get(ours, 0.0) if ours else 0.0
+        b = metrics.get(theirs)
+        if b is None or (ours and ours not in metrics):
+            continue
+        delta = a - b
+        beats = delta >= margin and delta > 0 if better == "higher" else delta < 0
+        out[name] = {"openepi": a, "baseline": b, "delta": delta, "better": better, "margin": margin,
+                     "openepi_better": beats}  # fmt: skip
+    return out

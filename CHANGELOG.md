@@ -178,6 +178,9 @@ All notable changes to this project are documented here. The format follows
   one person's reviews. Reviews are append-only (the database refuses changes and deletions)
   and readable by whoever can see the record. Decision authority is limited to policy owners,
   on statements; refused attempts are audited. Statements and findings show their review state.
+- Plain RAG baseline (backlog E11.3): `python -m openepi.evaluation --with-model --baseline`
+  answers every assessment case a second time with the same model, corpus and search but none
+  of OpenEPI's verification, scores it by the same rules and reports both side by side.
 
 ### Fixed
 

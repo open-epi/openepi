@@ -62,6 +62,20 @@ def to_markdown(report: Report) -> str:
             f"Statements and assessments by `{m['provider']}` / `{m['model']}`: {m['calls']} calls "
             f"({m['not_ok']} not ok), {m['input_tokens']} input and {m['output_tokens']} output tokens.",
         ]
+    if report.comparison:
+        lines += [
+            "",
+            "## OpenEPI vs plain RAG baseline (same model, corpus and search)",
+            "",
+            "| Metric | OpenEPI | Baseline | Difference | Better is | OpenEPI better |",
+            "|---|---|---|---|---|---|",
+        ]
+        for name, c in report.comparison.items():
+            need = f"{c['better']} by ≥ {c['margin']:.0%}" if c["margin"] else c["better"]
+            lines.append(
+                f"| {name} | {c['openepi']:.1%} | {c['baseline']:.1%} | {c['delta']:+.1%} | {need} | "
+                f"{'yes' if c['openepi_better'] else '**no**'} |"
+            )
     failed = [c for c in report.cases if not c.passed]
     lines += ["", f"## Cases: {len(report.cases) - len(failed)} of {len(report.cases)} passed", ""]
     for case in failed:
