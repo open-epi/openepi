@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Command line.
 
-    openepi migrate | api | worker
+    openepi migrate | api | worker | openapi
     openepi bootstrap --org SLUG --name NAME --admin HANDLE
     openepi group add --org SLUG --slug SLUG --name NAME
     openepi principal add --org SLUG --handle H [--service] --role R ... [--group G ...]
@@ -37,6 +37,7 @@ def _parser() -> argparse.ArgumentParser:
     api.add_argument("--host", default="0.0.0.0")  # noqa: S104 - container entry point, behind the proxy
     api.add_argument("--port", type=int, default=8000)
     sub.add_parser("worker", help="run the background worker")
+    sub.add_parser("openapi", help="print the API's OpenAPI schema (JSON); needs no database")
 
     boot = sub.add_parser("bootstrap", help="create an organization and its first admin; prints a token")
     boot.add_argument("--org", required=True, help="organization slug")
@@ -310,6 +311,12 @@ def main(argv: list[str] | None = None) -> None:
             server_header=False,
             log_level=settings.log_level.lower(),
         )
+    elif args.command == "openapi":
+        import json
+
+        from openepi.api.app import create_app
+
+        print(json.dumps(create_app(settings).openapi(), indent=1, sort_keys=True))
     elif args.command == "worker":
         from openepi.worker.main import main as worker_main
 

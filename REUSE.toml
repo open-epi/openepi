@@ -13,7 +13,7 @@ SPDX-FileCopyrightText = "Contributor Covenant contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
-path = [".gitignore", "REUSE.toml", ".env.example", "backend/.dockerignore", "backend/uv.lock", ".github/**"]
+path = [".gitignore", "REUSE.toml", ".env.example", "backend/.dockerignore", "backend/uv.lock", ".github/**", ".dockerignore", "frontend/.dockerignore", "frontend/package-lock.json", "frontend/package.json", "frontend/tsconfig.json"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 OpenEPI contributors"
 SPDX-License-Identifier = "CC0-1.0"
@@ -23,3 +23,9 @@ path = ["benchmarks/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 OpenEPI contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = ["frontend/src/api/schema.d.ts"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 OpenEPI contributors"
+SPDX-License-Identifier = "AGPL-3.0-only"

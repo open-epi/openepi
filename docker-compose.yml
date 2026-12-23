@@ -134,9 +134,9 @@ services:
     networks: [internal]
 
   proxy:
-    image: caddy:2
+    build: {context: ., dockerfile: deploy/web.Dockerfile}  # Caddy with the web app built in
+    image: openepi-web:local
     ports: ["${OPENEPI_HTTP_PORT:-8080}:8080"]
-    volumes: [./deploy/Caddyfile:/etc/caddy/Caddyfile:ro]
     environment:
       OPENEPI_SITE_ADDRESS: ${OPENEPI_SITE_ADDRESS:-:8080}
     depends_on:

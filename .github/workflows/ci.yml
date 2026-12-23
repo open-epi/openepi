@@ -100,3 +100,33 @@ jobs:
           persist-credentials: false
       - name: Build backend image
         run: docker build -t openepi-backend:ci backend
+      - name: Build web image (Caddy with the web app)
+        run: docker build -f deploy/web.Dockerfile -t openepi-web:ci .
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v7
+      - name: Install (locked)
+        run: npm ci --no-fund
+      - name: API types match the API's schema
+        run: npm run api-types && git diff --exit-code -- src/api/schema.d.ts
+      - name: Types
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Shipped dependency licences
+        run: npm run licenses
+      - name: Known vulnerabilities
+        run: npm audit --audit-level=low

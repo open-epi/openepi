@@ -43,10 +43,11 @@ data model, security model, evaluation strategy and roadmap. See
 
 ## Try what exists so far
 
-So far there is the engineering foundation plus document ingestion: API-token sign-in,
-sources with access groups, upload of PDF, Word (.docx), HTML, Markdown and plain text,
-immutable versions, and parsing into canonical text and a provision tree. Search, evidence
-and AI features are not built yet. It needs Docker.
+The API covers ingestion, search, evidence, statements, relationships, cited assessments and
+review; the web app so far covers sign-in and assessments (see "Using the web app"). It needs
+Docker. The steps below start with ingestion: API-token sign-in, sources with access groups,
+upload of PDF, Word (.docx), HTML, Markdown and plain text, immutable versions, and parsing into
+canonical text and a provision tree.
 
 ```sh
 cp .env.example .env
@@ -372,6 +373,21 @@ counts too. Every refusal gets the same answer, so a caller cannot tell an unkno
 wrong password or a locked account; the audit log records which it was. Service identities
 cannot have passwords. Limiting requests per address is left to the reverse proxy.
 
+### Using the web app
+
+`docker compose up -d --build` also builds the web app and serves it at
+<http://localhost:8080/>. Sign in with an organization, handle and password set as above,
+then ask a question. The answer page shows the outcome (never "approved", only what the cited
+text supports), the notice that it is not an authoritative decision, missing information,
+conflicts, and each finding with its verified quote, marked as an AI interpretation until
+someone reviews it. Asking needs a text-generation model (see "Choosing a model").
+
+The sign-in token is kept in the tab's session storage, so it ends when the tab closes or after
+`OPENEPI_SESSION_HOURS`. The page may load scripts and call the API only on its own origin, and
+it may not be framed. The other screens (sources and documents, evidence, the review queue) are
+next. To work on the app itself, see `frontend/` (`npm ci`, `npm run dev` with the API on port
+8000, `npm test`); `npm run api-types` regenerates its types from the API's own schema.
+
 ### Tokens for scripts and agents
 
 Give a script or an AI agent a token that can do less than you can, and that expires:
@@ -498,9 +514,9 @@ only point them at a disposable database.
 
 | Milestone | Scope | Status |
 |---|---|---|
-| M1 Evidence spine | Versioned ingestion, provisions, access-controlled search, verifiable evidence, deterministic cross-references | In progress |
-| M2 Structured intelligence | Statement extraction, relationships, cited assessments, review API, first benchmark vs RAG | Planned |
-| M3 Reviewable MVP | Potential conflicts, OIDC, web UI, offline verifier, release criteria | Planned |
+| M1 Evidence spine | Versioned ingestion, provisions, access-controlled search, verifiable evidence, deterministic cross-references | Done |
+| M2 Structured intelligence | Statement extraction, relationships, cited assessments, review API, first benchmark vs RAG | Done (the comparison with a real model is still to run) |
+| M3 Reviewable MVP | Potential conflicts, OIDC, web UI, offline verifier, release criteria | In progress: sign-in and the assessment page |
 
 ## Licence
 

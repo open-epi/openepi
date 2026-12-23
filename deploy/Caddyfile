@@ -17,7 +17,19 @@
 	handle /v1/* {
 		reverse_proxy api:8000
 	}
+	# The web app: static files built from frontend/. Routes live in the URL fragment, so every
+	# other path is a file or the app itself. It may load and call only this origin.
 	handle {
-		respond "OpenEPI API is at /v1/ (web UI not yet built)" 404
+		root * /srv
+		header {
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+			X-Frame-Options DENY
+		}
+		@html path / /index.html
+		header @html Cache-Control "no-store"
+		try_files {path} /index.html
+		file_server
 	}
 }
