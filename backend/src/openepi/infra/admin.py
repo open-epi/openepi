@@ -93,16 +93,62 @@ def add_group(conn: Conn, org: UUID, slug: str, name: str) -> UUID:
     return gid
 
 
-def issue_token(conn: Conn, org: UUID, handle: str, name: str) -> str:
+def issue_token(
+    conn: Conn,
+    org: UUID,
+    handle: str,
+    name: str,
+    *,
+    roles: list[str] | None = None,
+    groups: list[str] | None = None,
+    expires_days: int | None = None,
+) -> str:
+    """An operator's token for a principal, optionally limited to some of its roles and groups."""
     pid = principal_id(conn, org, handle)
-    token = auth.create_token(conn, pid, name)
+    if expires_days is not None and expires_days < 1:
+        raise AdminError("--expires-days must be at least 1")
+    group_ids = None if groups is None else [group_id(conn, org, g) for g in groups]
+    expires_at = None
+    if expires_days is not None:
+        row = conn.execute("SELECT now() + %s * interval '1 day' AS at", (expires_days,)).fetchone()
+        assert row is not None
+        expires_at = row["at"]
+    try:
+        token = auth.create_token(conn, pid, name, expires_at, roles=roles, access_groups=group_ids)
+    except ValueError as exc:
+        raise AdminError(str(exc)) from exc
     audit.record(
         conn,
         org,
         CLI,
-        AuditEvent("api_token.created", "principal", str(pid), data={"name": name, "prefix": token[:11]}),
+        AuditEvent(
+            "api_token.created",
+            "principal",
+            str(pid),
+            data={
+                "name": name,
+                "prefix": token[:11],
+                "roles": roles,
+                "access_groups": groups,
+                "expires_at": expires_at.isoformat() if expires_at else None,
+            },
+        ),
     )
     return token
+
+
+def list_tokens(conn: Conn, org: UUID, handle: str) -> list[str]:
+    """One line per token: prefix, name, kind, scope, expiry and state. Never the token."""
+    from openepi.infra import tokens
+
+    lines = []
+    for t in tokens.list_own(conn, principal_id(conn, org, handle)):
+        state = "revoked" if t["revoked_at"] else "active"
+        roles = ",".join(t["roles"]) if t["roles"] is not None else "all roles"
+        groups = "all groups" if t["all_groups"] else ",".join(t["access_groups"]) or "no groups"
+        expires = "expires " + (t["expires_at"].isoformat(timespec="minutes") if t["expires_at"] else "never")
+        lines.append(f"{t['prefix']}…  {t['name']}  {t['kind']}  {roles}  {groups}  {expires}  {state}")
+    return lines
 
 
 def revoke_tokens(conn: Conn, org: UUID, handle: str) -> int:

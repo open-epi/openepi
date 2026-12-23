@@ -39,6 +39,9 @@ class Settings(BaseSettings):
         "logs in as a role without ownership or BYPASSRLS.",
     )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    token_max_days: int = Field(
+        default=90, ge=1, le=3650, description="Longest life of a token a person or agent makes via the API."
+    )
     session_hours: int = Field(
         default=12, ge=1, le=24 * 30, description="How long a token from a password sign-in lasts."
     )
