@@ -4,14 +4,54 @@ import { useCallback, useEffect, useState } from "react";
 import { type Me, api, session } from "./api/client";
 import { Ask } from "./pages/Ask";
 import { AssessmentView } from "./pages/AssessmentView";
+import { EvidenceView } from "./pages/EvidenceView";
 import { SignIn } from "./pages/SignIn";
+import { DocumentVersions, SourceDocuments, SourceList } from "./pages/Sources";
+import { type Span, VersionView } from "./pages/VersionView";
 
 // Routes live in the URL fragment, so a static file server needs no rewrite rules.
-type Route = { page: "ask" } | { page: "assessment"; id: string };
+export type Route =
+  | { page: "ask" }
+  | { page: "assessment"; id: string }
+  | { page: "sources" }
+  | { page: "source"; id: string }
+  | { page: "document"; id: string }
+  | { page: "version"; id: string; at?: Span }
+  | { page: "evidence"; id: string };
 
-function parse(hash: string): Route {
-  const match = /^#\/assessments\/([0-9a-f-]{36})$/.exec(hash);
-  return match ? { page: "assessment", id: match[1] } : { page: "ask" };
+const UUID = "([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
+
+export function parse(hash: string): Route {
+  let m: RegExpExecArray | null;
+  if ((m = new RegExp(`^#/assessments/${UUID}$`).exec(hash))) return { page: "assessment", id: m[1] };
+  if (hash === "#/sources") return { page: "sources" };
+  if ((m = new RegExp(`^#/sources/${UUID}$`).exec(hash))) return { page: "source", id: m[1] };
+  if ((m = new RegExp(`^#/documents/${UUID}$`).exec(hash))) return { page: "document", id: m[1] };
+  if ((m = new RegExp(`^#/evidence/${UUID}$`).exec(hash))) return { page: "evidence", id: m[1] };
+  if ((m = new RegExp(`^#/versions/${UUID}(?:\\?at=(\\d+)-(\\d+))?$`).exec(hash))) {
+    const at = m[2] ? { start: Number(m[2]), end: Number(m[3]) } : undefined;
+    return { page: "version", id: m[1], at: at && at.end > at.start ? at : undefined };
+  }
+  return { page: "ask" };
+}
+
+function Page({ route, roles }: { route: Route; roles: string[] }) {
+  switch (route.page) {
+    case "assessment":
+      return <AssessmentView id={route.id} roles={roles} />;
+    case "sources":
+      return <SourceList />;
+    case "source":
+      return <SourceDocuments id={route.id} />;
+    case "document":
+      return <DocumentVersions id={route.id} />;
+    case "version":
+      return <VersionView id={route.id} at={route.at} />;
+    case "evidence":
+      return <EvidenceView id={route.id} />;
+    default:
+      return <Ask onAsked={(id) => (window.location.hash = `#/assessments/${id}`)} />;
+  }
 }
 
 export function App() {
@@ -53,6 +93,8 @@ export function App() {
         <a href="#/" className="brand">
           OpenEPI
         </a>
+        <a href="#/">Ask</a>
+        <a href="#/sources">Sources</a>
         <span className="who">
           Signed in as <strong>{me.handle}</strong>
         </span>
@@ -60,11 +102,7 @@ export function App() {
           Sign out
         </button>
       </nav>
-      {route.page === "assessment" ? (
-        <AssessmentView id={route.id} />
-      ) : (
-        <Ask onAsked={(id) => (window.location.hash = `#/assessments/${id}`)} />
-      )}
+      <Page route={route} roles={me.roles} />
     </>
   );
 }

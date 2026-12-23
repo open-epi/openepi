@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Web app, more screens (M3, E10.1, E10.2, part of E10.4): browse sources, documents and
+  versions; read a version's text by provision, with suspected instructions to AI flagged and a
+  quote highlighted in place; an evidence page that re-checks a quote on request; and reviewing
+  findings (confirm, reject, send to a policy owner, comment) from the assessment page.
 - Web app, first screens (M3, E10.3): sign-in and sign-out, asking a question and the
   assessment page (outcome, authority notice, missing information, conflicts, findings with
   verified quotes and their review state). React and TypeScript built with Vite, typed from the

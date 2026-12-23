@@ -3,30 +3,12 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { serve } from "./test-support";
 import { session } from "./api/client";
 import { App } from "./App";
 import { type Envelope, OUTCOMES, type Outcome } from "./envelope";
 import { AssessmentView } from "./pages/AssessmentView";
 import { SignIn } from "./pages/SignIn";
-
-type Reply = { status: number; body: unknown };
-
-/** Answers fetch calls in order and records each request. */
-function serve(...replies: Reply[]) {
-  const seen: Request[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: Request) => {
-      seen.push(input);
-      const next = replies.length > 1 ? replies.shift()! : replies[0];
-      return new Response(JSON.stringify(next.body), {
-        status: next.status,
-        headers: { "Content-Type": "application/json" },
-      });
-    }),
-  );
-  return seen;
-}
 
 afterEach(() => vi.unstubAllGlobals());
 
