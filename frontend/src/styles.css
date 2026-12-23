@@ -74,3 +74,7 @@ form.review { margin-top: 0.75rem; gap: 0.5rem; }
 form.review .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
 .finding > .link { margin-top: 0.5rem; }
 main > .evidence blockquote { white-space: pre-wrap; }
+.tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; }
+button.tab { background: #eef1f6; color: inherit; }
+button.tab.selected { background: #2453a6; color: #fff; }
+select { font: inherit; padding: 0.4rem; border: 1px solid #b8bfcc; border-radius: 6px; background: #fff; }

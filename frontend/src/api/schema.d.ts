@@ -646,6 +646,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/review-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review Queue
+         * @description Machine-derived records waiting for a person, newest first: statements and links from each
+         *     current version's latest run, and findings of assessments you can see.
+         */
+        get: operations["review_queue_v1_review_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reviews": {
         parameters: {
             query?: never;
@@ -1660,6 +1681,66 @@ export interface components {
              * @enum {string}
              */
             status: "same_as_previous" | "changed_from" | "added";
+        };
+        /** QueueItem */
+        QueueItem: {
+            /**
+             * Assessment Id
+             * @description For a finding, the assessment it belongs to
+             */
+            assessment_id: string | null;
+            /** Char End */
+            char_end: number | null;
+            /** Char Start */
+            char_start: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Detail
+             * @description Statement kind, a finding's applicability, or the link type
+             */
+            detail: string;
+            /** Document Title */
+            document_title: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The record's id: pass it as subject_id when reviewing
+             */
+            id: string;
+            /** Provision Heading */
+            provision_heading: string | null;
+            /** Quote */
+            quote: string;
+            /**
+             * Review State
+             * @enum {string}
+             */
+            review_state: "unreviewed" | "confirmed" | "rejected" | "amended" | "needs_policy_owner";
+            /**
+             * Subject Kind
+             * @enum {string}
+             */
+            subject_kind: "statement" | "finding" | "relationship";
+            /**
+             * Text
+             * @description What the model produced: the statement, finding or rationale
+             */
+            text: string;
+            /** To Document */
+            to_document?: string | null;
+            /** To Heading */
+            to_heading?: string | null;
+            /** To Quote */
+            to_quote?: string | null;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
         };
         /** Reference */
         Reference: {
@@ -3664,6 +3745,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Relationship"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_queue_v1_review_queue_get: {
+        parameters: {
+            query?: {
+                /** @description Which records */
+                kind?: "statement" | "finding" | "relationship";
+                /** @description Current review states to include; default unreviewed and needs_policy_owner */
+                state?: ("unreviewed" | "confirmed" | "rejected" | "amended" | "needs_policy_owner")[] | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueItem"][];
                 };
             };
             /** @description Validation Error */

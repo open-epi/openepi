@@ -259,3 +259,27 @@ def test_the_api_queues_inference_for_curators_only(
         ).status_code
         == 404
     )
+
+
+def test_links_wait_in_the_review_queue_for_those_who_see_both_ends(
+    world: World, corpus: dict[str, str]
+) -> None:
+    w = world
+    infer_version(
+        w.conn, ModelGuard(RelatingLLM(), external=True), uuid.UUID(corpus["procedure"]), _pid(w, "admin")
+    )  # type: ignore[arg-type]
+
+    def queued(headers: dict[str, str]) -> dict[str, str | None]:
+        r = w.client.get("/v1/review-queue?kind=relationship", headers=headers)
+        assert r.status_code == 200, r.text
+        return {x["id"]: x["to_document"] for x in r.json()}
+
+    everything = queued(w.admin)
+    assert len(everything) == 4 and set(everything.values()) == {"policy.md", "payroll.md"}
+    assert set(queued(w.reader).values()) == {"policy.md"}  # the finance end stays hidden
+    assert queued(w.outsider) == {}
+    first = next(iter(queued(w.reader)))
+    r = w.client.post("/v1/reviews", json={"subject_kind": "relationship", "subject_id": first,
+                                           "verdict": "confirmed"}, headers=w.curator)  # fmt: skip
+    assert r.status_code == 201, r.text
+    assert first not in queued(w.reader) and len(queued(w.admin)) == 3

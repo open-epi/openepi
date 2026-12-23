@@ -45,7 +45,7 @@ data model, security model, evaluation strategy and roadmap. See
 
 The API covers ingestion, search, evidence, statements, relationships, cited assessments and
 review; the web app covers sign-in, assessments, browsing sources and evidence, and reviewing
-findings (see "Using the web app"). It needs
+findings, and a review queue (see "Using the web app"). It needs
 Docker. The steps below start with ingestion: API-token sign-in, sources with access groups,
 upload of PDF, Word (.docx), HTML, Markdown and plain text, immutable versions, and parsing into
 canonical text and a provision tree.
@@ -353,6 +353,16 @@ statement, which makes it an `organizational_decision`: OpenEPI records such dec
 makes them. Refused attempts are audited. The example OPA policy refuses reviews by service
 accounts.
 
+The review queue lists what still waits for a person, newest first: statements and links from
+each current version's latest run, and findings in answers you can see (your own, or all of them
+for an administrator). By default it shows records not yet reviewed and those sent to a policy
+owner; `state` picks others:
+
+```sh
+curl -s "localhost:8080/v1/review-queue?kind=statement" -H "$AUTH"          # or relationship, finding
+curl -s "localhost:8080/v1/review-queue?kind=statement&state=needs_policy_owner" -H "$AUTH"
+```
+
 ### Signing in with a password
 
 People can sign in with a password instead of being handed a token. An operator sets the
@@ -389,11 +399,12 @@ flagged. Each quote on an answer page links to its place in the document, highli
 evidence page (`#/evidence/<id>`) shows a recorded quote in its context and can check it again
 against the stored document. People with the reviewer, policy owner or admin role can confirm or
 reject a finding, or send it to a policy owner; anyone who can see it can comment. A review is
-added beside the finding, which never changes.
+added beside the finding, which never changes. The Review page is the review queue (below):
+statements, links and findings still waiting, each with its quote in place.
 
 The sign-in token is kept in the tab's session storage, so it ends when the tab closes or after
 `OPENEPI_SESSION_HOURS`. The page may load scripts and call the API only on its own origin, and
-it may not be framed. A review queue is next. To work on the app itself, see `frontend/` (`npm ci`, `npm run dev` with the API on port
+it may not be framed.  To work on the app itself, see `frontend/` (`npm ci`, `npm run dev` with the API on port
 8000, `npm test`); `npm run api-types` regenerates its types from the API's own schema.
 
 ### Tokens for scripts and agents
@@ -524,7 +535,7 @@ only point them at a disposable database.
 |---|---|---|
 | M1 Evidence spine | Versioned ingestion, provisions, access-controlled search, verifiable evidence, deterministic cross-references | Done |
 | M2 Structured intelligence | Statement extraction, relationships, cited assessments, review API, first benchmark vs RAG | Done (the comparison with a real model is still to run) |
-| M3 Reviewable MVP | Potential conflicts, OIDC, web UI, offline verifier, release criteria | In progress: web app (sign-in, assessments, sources, evidence, reviews) |
+| M3 Reviewable MVP | Potential conflicts, OIDC, web UI, offline verifier, release criteria | In progress: web app done (sign-in, assessments, sources, evidence, review queue) |
 
 ## Licence
 
