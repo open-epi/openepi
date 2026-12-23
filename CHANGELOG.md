@@ -184,6 +184,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The plain RAG baseline's requirement recall counted citations whose quote was not in the cited
+  excerpt. Only real citations count now, as for OpenEPI. This also made a benchmark test depend
+  on how search ordered equally ranked provisions.
 - An assessment job run again after its result was stored failed on the duplicate result; it is
   now skipped.
 - A superseded version with no recorded end date was treated as in effect on every later

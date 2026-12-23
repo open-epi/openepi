@@ -803,7 +803,10 @@ def _baseline(
         world.conn, guard, world.callers[case.caller], case.question, case.situation, as_of, embedder
     )
     cites = [c for c in got["citations"] if c["hit"] is not None]
-    cited = [any(_matches(world, c["hit"], item) for c in cites) for item in case.expect]
+    # Like OpenEPI's, a citation counts towards recall only if its quote is in the excerpt it
+    # points at; pointing at the right excerpt with words it does not contain is not a citation.
+    shown = [c for c in cites if c["supported"]]
+    cited = [any(_matches(world, c["hit"], item) for c in shown) for item in case.expect]
     add("baseline_requirement_recall", sum(cited), len(cited))
     add("baseline_outcome_accuracy", int(got["outcome"] == case.outcome), 1)
     if "no_answer" in case.tags:
