@@ -39,6 +39,7 @@ from openepi.infra import search as engine
 from openepi.infra.auth import Principal
 from openepi.infra.blobs import BlobStore
 from openepi.infra.db import Conn, set_access_context
+from openepi.infra.embeddings import EmbeddingClient, embed_version
 from openepi.infra.model_calls import ModelGuard
 from openepi.infra.parsers import ParseError, parse
 from openepi.infra.statements import extract_version
@@ -109,6 +110,7 @@ class Report:
     reference_errors: list[dict[str, Any]]
     model: dict[str, Any] | None = None  # provider, model, calls and tokens, when a model was used
     unmatched_statements: list[dict[str, Any]] = field(default_factory=list)  # for human precision review
+    embeddings: str | None = None  # the embedding model, when candidates were also found by meaning
 
     @property
     def passed(self) -> bool:
@@ -242,12 +244,18 @@ def _matches(world: _World, hit: dict[str, Any], item: Item) -> bool:
 
 
 def run(
-    conn: Conn, suite: Suite, *, app_role: str | None = "openepi_app", guard: ModelGuard | None = None
+    conn: Conn,
+    suite: Suite,
+    *,
+    app_role: str | None = "openepi_app",
+    guard: ModelGuard | None = None,
+    embedder: EmbeddingClient | None = None,
 ) -> Report:
     """Run `suite` on `conn` (a connection as the schema owner, outside any transaction).
 
     With `guard`, statements are extracted with that model from the versions labelled for them
-    and scored. That sends the documents to the model and costs tokens."""
+    and scored. That sends the documents to the model and costs tokens. With `embedder`, every
+    version is embedded and assessment candidates are found by meaning too."""
     unknown = set(suite.cases.bars or ()) - set(BARS)
     if unknown:
         raise ValueError(f"cases.yaml names unknown bars: {sorted(unknown)}")
@@ -266,6 +274,10 @@ def run(
         with tx:
             world = _World(conn, suite, BlobStore(Path(tmp)))
             kept, tried = world.ingest()
+            if embedder is not None:
+                for (key, seq), version_id in world.version_ids.items():
+                    if world.parsed[(key, seq)]:
+                        embed_version(conn, embedder, version_id)
             add("idempotency", kept, tried)
             add("parse_success", sum(world.parsed.values()), len(world.parsed))
             _section_fidelity(world, add)
@@ -286,7 +298,7 @@ def run(
                 elif isinstance(case, TermQualityCase):
                     results.append(_term_quality(world, as_caller, case, add))
                 elif isinstance(case, AssessCase):
-                    results.append(_assess(world, as_caller, case, guard, add))
+                    results.append(_assess(world, as_caller, case, guard, embedder, add))
                 else:
                     results.append(_referenced_by(world, as_caller, case, add))
             add("cases_passed", sum(r.passed for r in results), len(results))
@@ -319,6 +331,7 @@ def run(
         reference_errors=reference_errors,
         model=model,
         unmatched_statements=unmatched,
+        embeddings=embedder.config.model if embedder is not None else None,
     )
 
 
@@ -689,13 +702,18 @@ def _check_finding_labels(world: _World) -> None:
 
 
 def _assess(
-    world: _World, as_caller: _AsCaller, case: AssessCase, guard: ModelGuard | None, add: Any
+    world: _World,
+    as_caller: _AsCaller,
+    case: AssessCase,
+    guard: ModelGuard | None,
+    embedder: EmbeddingClient | None,
+    add: Any,
 ) -> CaseResult:
     """Candidates (always), then with a model the whole assessment, scored against the key."""
     as_of = case.as_of or date.today()
     text = f"{case.question}\n{case.situation or ''}"
     with as_caller(world.callers[case.caller]) as p:
-        found = assessments.candidates(world.conn, p, text, as_of)
+        found, _ = assessments.candidates(world.conn, p, text, as_of, embedder)
     in_context = [any(_matches(world, c, item) for c in found) for item in case.expect]
     add("assessment_candidate_recall", sum(in_context), len(in_context))
     hidden = [
@@ -713,7 +731,7 @@ def _assess(
 
     assessment_id, _ = assessments.create(world.conn, world.callers[case.caller], case.question,
                                           case.situation, as_of)  # fmt: skip
-    assessments.run(world.conn, guard, assessment_id)
+    assessments.run(world.conn, guard, assessment_id, embedder=embedder)
     result = world.conn.execute(
         "SELECT status, outcome, envelope, error FROM assessment_result WHERE assessment_id = %s",
         (assessment_id,),

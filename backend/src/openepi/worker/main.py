@@ -101,28 +101,14 @@ def _embed_document(conn: Conn, job: jobs.Job) -> dict[str, Any]:
     """
     from uuid import UUID
 
-    from openepi.infra.embeddings import to_pgvector
+    from openepi.infra.embeddings import embed_version
 
     settings = get_settings()
     client = settings.embedding_client()
     if client is None:
         return {"skipped": "embeddings are not configured"}
-    version_id = UUID(str(job.payload["version_id"]))
-    rows = conn.execute(
-        """SELECT ps.provision_id, ps.body FROM provision_search ps
-           WHERE ps.version_id = %s AND NOT EXISTS (
-               SELECT 1 FROM provision_embedding e WHERE e.provision_id = ps.provision_id AND e.model = %s)
-           ORDER BY ps.provision_id""",
-        (version_id, settings.embeddings_model),
-    ).fetchall()
-    vectors = client.embed_documents([r["body"] for r in rows])
-    for row, vector in zip(rows, vectors, strict=True):
-        conn.execute(
-            """INSERT INTO provision_embedding (provision_id, model, version_id, embedding)
-               VALUES (%s, %s, %s, %s::vector) ON CONFLICT DO NOTHING""",
-            (row["provision_id"], settings.embeddings_model, version_id, to_pgvector(vector)),
-        )
-    return {"embedded": len(rows), "model": settings.embeddings_model}
+    count = embed_version(conn, client, UUID(str(job.payload["version_id"])))
+    return {"embedded": count, "model": settings.embeddings_model}
 
 
 @handler("statements.extract")
@@ -159,7 +145,14 @@ def _run_assessment(conn: Conn, job: jobs.Job) -> dict[str, Any]:
 
     from openepi.infra.assessments import run
 
-    return run(conn, get_settings().model_guard(), UUID(str(job.payload["assessment_id"])), job.id)
+    settings = get_settings()
+    return run(
+        conn,
+        settings.model_guard(),
+        UUID(str(job.payload["assessment_id"])),
+        job.id,
+        embedder=settings.embedding_client(),
+    )
 
 
 FETCH_META = ("external_ref", "document_id", "title", "version_label", "effective_from", "instrument_type")
