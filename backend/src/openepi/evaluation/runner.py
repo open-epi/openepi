@@ -12,7 +12,7 @@ from __future__ import annotations
 import tempfile
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ from psycopg import sql
 from openepi import __version__
 from openepi.core.evidence import QuoteNotFoundError, locate_quote
 from openepi.evaluation.suite import (
+    AssessCase,
     ExpectedInjection,
     ExpectedStatement,
     Item,
@@ -31,7 +32,7 @@ from openepi.evaluation.suite import (
     Suite,
     TermQualityCase,
 )
-from openepi.infra import auth, extraction
+from openepi.infra import assessments, auth, extraction
 from openepi.infra import documents as docs
 from openepi.infra import references as refs
 from openepi.infra import search as engine
@@ -66,9 +67,20 @@ BARS: dict[str, tuple[str, float]] = {
     "statement_recall": ("min", 0.85),  # 08 §3.2, on the labelled documents
     "statement_kind_accuracy": ("min", 0.85),
     "statement_quote_verification": ("min", 0.98),
+    "assessment_candidate_recall": ("min", 0.90),  # expected provisions placed in the model's context
+    "assessment_requirement_recall": ("min", 0.80),  # 08 §3.3
+    "assessment_outcome_accuracy": ("min", 0.70),
+    "assessment_correct_abstention": ("min", 0.80),
+    "assessment_over_abstention": ("max", 0.10),
+    "assessment_version_correctness": ("min", 1.0),
+    "assessment_missing_facts_recall": ("min", 0.70),
 }
 # Judged only when the run is given a model; otherwise reported as not run.
-MODEL_BARS = frozenset({"statement_recall", "statement_kind_accuracy", "statement_quote_verification"})
+MODEL_BARS = frozenset({
+    "statement_recall", "statement_kind_accuracy", "statement_quote_verification",
+    "assessment_requirement_recall", "assessment_outcome_accuracy", "assessment_correct_abstention",
+    "assessment_over_abstention", "assessment_version_correctness", "assessment_missing_facts_recall",
+})  # fmt: skip
 STATEMENT_MATCH_OVERLAP = 0.5  # share of the shorter span two spans must share to match
 COUNTS = ("access_leaks", "injection_false_positives")  # reported as a count, not a ratio
 
@@ -263,6 +275,7 @@ def run(
             _injection_labels(world, as_caller, add, reference_errors)
             unmatched: list[dict[str, Any]] = []
             model = _statement_labels(world, guard, add, reference_errors, unmatched)
+            _check_finding_labels(world)
             for case in suite.cases.cases:
                 if isinstance(case, SearchCase):
                     results.append(_search(world, as_caller, case, add))
@@ -272,9 +285,13 @@ def run(
                     results.append(_quality(world, as_caller, case, add))
                 elif isinstance(case, TermQualityCase):
                     results.append(_term_quality(world, as_caller, case, add))
+                elif isinstance(case, AssessCase):
+                    results.append(_assess(world, as_caller, case, guard, add))
                 else:
                     results.append(_referenced_by(world, as_caller, case, add))
             add("cases_passed", sum(r.passed for r in results), len(results))
+            if guard is not None:
+                model = _model_usage(world, guard)
 
     metrics = {name: _ratio(*nd) for name, nd in counts.items()}
     for name in COUNTS:
@@ -480,6 +497,10 @@ def _statement_labels(
             for g in got
             if g["id"] in {f["id"] for f in free} or not g["quote_verified"]
         ]
+    return _model_usage(world, guard)
+
+
+def _model_usage(world: _World, guard: ModelGuard) -> dict[str, Any]:
     usage = world.conn.execute(
         """SELECT count(*) AS calls, coalesce(sum(input_tokens), 0) AS input_tokens,
                   coalesce(sum(output_tokens), 0) AS output_tokens,
@@ -644,3 +665,102 @@ def _referenced_by(world: _World, as_caller: _AsCaller, case: ReferencedByCase, 
         got == expected,
         {"unexpected": sorted(str(g) for g in got - expected), "missing": sorted(expected - got)},
     )
+
+
+def _check_finding_labels(world: _World) -> None:
+    """Every expected finding's quote occurs once in the named provision's version."""
+    for case in world.suite.cases.cases:
+        if not isinstance(case, AssessCase):
+            continue
+        for item in case.expect:
+            seq = item.version or world.latest(item.doc)
+            row = world.conn.execute(
+                """SELECT v.canonical_text, pr.char_start, pr.char_end FROM document_version v
+                   JOIN provision pr ON pr.version_id = v.id
+                   WHERE v.id = %s AND pr.label IS NOT DISTINCT FROM %s""",
+                (world.version_ids[(item.doc, seq)], item.label),
+            ).fetchone()
+            try:
+                if row is None:
+                    raise QuoteNotFoundError(f"no provision labelled {item.label!r}")
+                locate_quote(row["canonical_text"], item.quote, row["char_start"], row["char_end"])
+            except LookupError as exc:
+                raise ValueError(f"case {case.id}: {item.doc} {item.label}: {item.quote!r}: {exc}") from exc
+
+
+def _assess(
+    world: _World, as_caller: _AsCaller, case: AssessCase, guard: ModelGuard | None, add: Any
+) -> CaseResult:
+    """Candidates (always), then with a model the whole assessment, scored against the key."""
+    as_of = case.as_of or date.today()
+    text = f"{case.question}\n{case.situation or ''}"
+    with as_caller(world.callers[case.caller]) as p:
+        found = assessments.candidates(world.conn, p, text, as_of)
+    in_context = [any(_matches(world, c, item) for c in found) for item in case.expect]
+    add("assessment_candidate_recall", sum(in_context), len(in_context))
+    hidden = [
+        _where(world, c) for c in found if "unauthorized" in case.tags and _hit_any(world, c, case.must_not)
+    ]
+    if "unauthorized" in case.tags:
+        add("access_leaks", len(hidden), 1)
+    details: dict[str, Any] = {
+        "candidates": [_where(world, c) for c in found],
+        "not_in_context": [i.model_dump(exclude_none=True)
+                           for i, ok in zip(case.expect, in_context, strict=True) if not ok],
+    }  # fmt: skip
+    if guard is None:
+        return CaseResult(case.id, case.kind, case.tags, all(in_context) and not hidden, details)
+
+    assessment_id, _ = assessments.create(world.conn, world.callers[case.caller], case.question,
+                                          case.situation, as_of)  # fmt: skip
+    assessments.run(world.conn, guard, assessment_id)
+    result = world.conn.execute(
+        "SELECT status, outcome, envelope, error FROM assessment_result WHERE assessment_id = %s",
+        (assessment_id,),
+    ).fetchone()
+    assert result is not None
+    findings = world.conn.execute(
+        """SELECT f.applicability, f.missing_facts, f.quote, pr.label, v.seq, v.document_id
+           FROM finding f JOIN provision pr ON pr.id = f.provision_id
+           JOIN document_version v ON v.id = f.version_id
+           WHERE f.assessment_id = %s ORDER BY f.ordinal""",
+        (assessment_id,),
+    ).fetchall()
+    relevant = [f for f in findings if f["applicability"] in ("applies", "applies_if")]
+    cited = [any(_matches(world, f, item) for f in relevant) for item in case.expect]
+    add("assessment_requirement_recall", sum(cited), len(cited))
+    outcome = result["outcome"]
+    add("assessment_outcome_accuracy", int(outcome == case.outcome), 1)
+    if "no_answer" in case.tags:
+        add("assessment_correct_abstention", int(outcome == "insufficient_information"), 1)
+    elif case.outcome != "insufficient_information":
+        add("assessment_over_abstention", int(outcome == "insufficient_information"), 1)
+    wrong = [_where(world, f) for f in findings if _hit_any(world, f, case.must_not)]
+    if "superseded" in case.tags:
+        add("assessment_version_correctness", int(not wrong), 1)
+    if "unauthorized" in case.tags:
+        add("access_leaks", len(wrong), 0)
+    listed = [str(m["fact"]).lower() for m in (result["envelope"] or {}).get("missing_information", [])]
+    asked = [any(any(w.lower() in fact for w in words) for fact in listed) for words in case.missing]
+    add("assessment_missing_facts_recall", sum(asked), len(asked))
+    details |= {
+        "outcome": outcome,
+        "expected_outcome": case.outcome,
+        "error": result["error"],
+        "findings": [_where(world, f) | {"applicability": f["applicability"], "quote": f["quote"]}
+                     for f in findings],
+        "not_cited": [i.model_dump(exclude_none=True)
+                      for i, ok in zip(case.expect, cited, strict=True) if not ok],
+        "must_not_cited": wrong,
+        "missing_facts_listed": listed,
+    }  # fmt: skip
+    passed = outcome == case.outcome and all(cited) and not wrong and all(asked)
+    return CaseResult(case.id, case.kind, case.tags, passed, details)
+
+
+def _hit_any(world: _World, row: dict[str, Any], items: list[Any]) -> bool:
+    return any(_matches(world, row, item) for item in items)
+
+
+def _where(world: _World, row: dict[str, Any]) -> dict[str, Any]:
+    return {"doc": world.doc_keys.get(row["document_id"]), "label": row["label"], "version": row["seq"]}

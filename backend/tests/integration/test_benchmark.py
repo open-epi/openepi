@@ -74,3 +74,66 @@ def test_a_statement_label_must_quote_its_document(migrated: str) -> None:
     broken = suite.model_copy(update={"corpus": suite.corpus.model_copy(update={"documents": docs})})
     with connect(migrated) as conn, pytest.raises(ValueError, match="Words not there"):
         run(conn, broken)
+
+
+def test_assessment_scoring_with_a_model_that_answers_the_key(migrated: str) -> None:
+    from openepi.infra.model_calls import ModelGuard
+    from tests.support.oracle_llm import OracleLLM
+
+    suite = load(DEFAULT_SUITE)
+    with connect(migrated) as conn:
+        report = run(conn, suite, guard=ModelGuard(OracleLLM.for_suite(suite), external=True))  # type: ignore[arg-type]
+    for name in (
+        "assessment_requirement_recall",
+        "assessment_outcome_accuracy",
+        "assessment_correct_abstention",
+        "assessment_over_abstention",
+        "assessment_version_correctness",
+        "assessment_missing_facts_recall",
+    ):
+        assert report.bars[name]["met"], (name, report.bars[name])  # fmt: skip
+    assert report.counts["assessment_correct_abstention"] == [3, 3]
+    assert report.counts["assessment_missing_facts_recall"] == [2, 2]
+    assert report.metrics["access_leaks"] == 0
+    # The one case keyword search cannot reach: its provision is never in the model's context.
+    failed = {c.id: c for c in report.cases if not c.passed}
+    assert list(failed) == ["A16"] and failed["A16"].details["not_in_context"]
+
+
+def test_assessment_bars_catch_a_model_that_never_answers(migrated: str) -> None:
+    from openepi.infra.llm import Completion
+    from openepi.infra.model_calls import ModelGuard
+    from tests.support.oracle_llm import OracleLLM
+
+    class Silent(OracleLLM):
+        def _assess(self, content: str) -> Completion:
+            empty = '{"summary": "", "items": [], "potential_conflicts": [], "interpretation_flags": []}'
+            return Completion(empty, self.provider, self.model, "end_turn", input_tokens=1, output_tokens=1)
+
+    suite = load(DEFAULT_SUITE)
+    with connect(migrated) as conn:
+        report = run(conn, suite, guard=ModelGuard(Silent.for_suite(suite), external=True))  # type: ignore[arg-type]
+        plain = run(conn, suite)
+    assert report.metrics["assessment_requirement_recall"] == 0.0
+    assert report.metrics["assessment_over_abstention"] == 1.0 and not report.passed
+    assert (
+        report.metrics["assessment_correct_abstention"] == 1.0
+    )  # abstaining is right only on no-answer cases
+    assert (
+        "assessment_outcome_accuracy" not in plain.bars and plain.bars["assessment_candidate_recall"]["met"]
+    )
+
+
+def test_an_expected_finding_must_quote_its_provision(migrated: str) -> None:
+    from openepi.evaluation.suite import AssessCase
+
+    suite = load(DEFAULT_SUITE)
+    bad = AssessCase.model_validate({
+        "id": "X1", "kind": "assess", "caller": "staff", "question": "Gifts?", "outcome": "supported",
+        "expect": [{"doc": "conduct", "label": "2.1", "quote": "must not accept gifts"}],
+    })  # fmt: skip
+    broken = suite.model_copy(
+        update={"cases": suite.cases.model_copy(update={"cases": [*suite.cases.cases, bad]})}
+    )
+    with connect(migrated) as conn, pytest.raises(ValueError, match="case X1"):
+        run(conn, broken)

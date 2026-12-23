@@ -163,6 +163,11 @@ All notable changes to this project are documented here. The format follows
   `assess.situation@1`); code rejects unknown refs, verifies each quote in its provision and
   computes the outcome. Assessments, results and findings are stored once and readable only by
   the asker and administrators (row-level security on the new `openepi.principal_id` setting).
+- Assessment benchmark cases (08 §3.3): 17 hand-written `assess` cases over SYN-MUNI with
+  expected outcome, provisions to cite (key words checked against the text), items never to cite
+  and facts to ask for. Every run measures candidate recall; `--with-model` runs the assessments
+  and scores requirement recall, outcome accuracy, abstention, version correctness and
+  missing-facts recall, counting citations of hidden provisions as access leaks.
 
 ### Fixed
 

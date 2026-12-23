@@ -49,6 +49,25 @@ shorter span. Precision is judged by a person: the report lists every extracted 
 matches no label. The model calls happen inside the rolled-back run, so the report, not the
 `model_call` log, records the calls and tokens.
 
+### Assessments (candidates always; answers need a model)
+
+17 hand-written assessment cases (A01 to A17) ask questions, some with a situation, as a given
+caller and date. Each records the expected outcome, the provisions the answer should cite (with
+their key words, checked against the text on every run), items it must never cite (the superseded
+travel policy, the replaced telework policy, the confidential investigations procedure for staff)
+and the facts it should ask for. Tags: `superseded`, `conditional_exception`, `contradiction`,
+`cross_reference`, `false_premise`, `unauthorized`, `no_answer`, `paraphrase`.
+
+Without a model, the run measures `assessment_candidate_recall`: whether the expected provisions
+are among the candidates OpenEPI would place in the model's context (bar 90%, proposed). Case A16
+is a known miss: its question never names a privacy breach, and candidates come from keyword
+search only. With `--with-model` (about 17 more calls), each case runs as a full assessment and is
+scored against 08 §3.3: requirement recall (80%), outcome accuracy (70%), correct abstention on
+`no_answer` cases (80%), over-abstention (at most 10%), version correctness (100%) and
+missing-facts recall (70%). Citing a provision the caller may not see counts as an access leak.
+Citation support, unsupported claims, precision and false-premise handling need a person (or a
+judge) and are not scored yet; the report lists each case's findings for that review.
+
 ## SYN-ADV (adversarial suite)
 
 Short synthetic documents of the same fictional town that carry deliberate prompt-injection text:

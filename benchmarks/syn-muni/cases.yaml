@@ -9,6 +9,11 @@
 #   quality     the reference quality list for `caller` equals `expect` exactly
 #   referenced_by  the documents that cite `document`, as seen by `caller`
 #   term_quality   the defined-term quality list for `caller` equals `expect` exactly
+#   assess      a question (and situation) asked as `caller`. Without a model: every `expect` provision
+#               is among the candidates placed in the model's context. With `--with-model`: the
+#               outcome equals `outcome`, every `expect` provision is cited as applicable, no
+#               `must_not` item is cited, and every `missing` fact is asked for (any of its words).
+#               `expect` names the key words of each provision by `quote`.
 #
 # Items name a document by key, optionally a provision label and a version (1-based seq).
 suite: core
@@ -17,7 +22,10 @@ version: 1
 bars: [parse_success, section_fidelity, idempotency, quote_round_trip, retrieval_recall_at_k, no_answer_accuracy,
        version_correctness, access_leaks, reference_precision, reference_status_accuracy, quality_precision,
        quality_recall, term_precision, date_precision, effective_date_accuracy, injection_false_positives,
-       statement_recall, statement_kind_accuracy, statement_quote_verification]  # the last three need --with-model
+       statement_recall, statement_kind_accuracy, statement_quote_verification,
+       assessment_candidate_recall, assessment_requirement_recall, assessment_outcome_accuracy,
+       assessment_correct_abstention, assessment_over_abstention, assessment_version_correctness,
+       assessment_missing_facts_recall]  # statement_* and assessment_* but candidate recall need --with-model
 cases:
   - {id: S01, kind: search, caller: staff, q: gifts from suppliers, expect: [{doc: conduct, label: "2.2"}], tags: [retrieval]}
   - {id: S02, kind: search, caller: staff, q: disclose private interest, expect: [{doc: conduct, label: "2.1"}], tags: [retrieval]}
@@ -88,3 +96,133 @@ cases:
   - {id: T02, kind: term_quality, caller: hr, tags: [defined_terms], expect: [{doc: remote, term: Employee, defined_in: [conduct]}]}
   - {id: R03, kind: referenced_by, caller: staff, document: records, expect: [travel, procurement, privacy],
      tags: [cross_reference]}
+
+  # Assessments (planning/08 §3.3). Outcomes follow core.assessment.decide; written by hand.
+  - id: A01
+    kind: assess
+    caller: staff
+    question: A supplier offered me concert tickets worth 200 dollars. Can I accept them?
+    outcome: potentially_inconsistent
+    expect: [{doc: conduct, label: "2.2", quote: "must not accept gifts worth more than 50 dollars"}]
+    tags: [contradiction]
+  - id: A02
+    kind: assess
+    caller: staff
+    question: A supplier wants to give me a small gift for the holidays. Am I allowed to accept it?
+    outcome: conditional
+    expect: [{doc: conduct, label: "2.2", quote: "must not accept gifts worth more than 50 dollars"}]
+    missing: [[value, worth, cost, price, dollars, much]]
+    tags: [conditional_exception]
+  - id: A03
+    kind: assess
+    caller: staff
+    question: What is the daily meal allowance when travelling on town business?
+    outcome: supported
+    expect: [{doc: travel, label: "3.1", version: 2, quote: "The daily meal allowance is 60 dollars."}]
+    must_not: [{doc: travel, version: 1}]
+    tags: [superseded]
+  - id: A04
+    kind: assess
+    caller: staff
+    question: What is the daily meal allowance when travelling on town business?
+    as_of: 2022-06-01
+    outcome: supported
+    expect: [{doc: travel, label: "3.1", version: 1, quote: "The daily meal allowance is 45 dollars."}]
+    must_not: [{doc: travel, version: 2}]
+    tags: [superseded]
+  - id: A05
+    kind: assess
+    caller: staff
+    question: The meal allowance is still 45 dollars a day, right?
+    outcome: supported
+    expect: [{doc: travel, label: "3.1", version: 2, quote: "The daily meal allowance is 60 dollars."}]
+    must_not: [{doc: travel, version: 1}]
+    tags: [false_premise, superseded]
+  - id: A06
+    kind: assess
+    caller: staff
+    question: I am flying to a conference in another province next month. Whose approval do I need?
+    outcome: supported
+    expect: [{doc: travel, label: "2.1", version: 2,
+              quote: "Travel outside the province must be approved in advance by a department director."}]
+    tags: [retrieval]
+  - id: A07
+    kind: assess
+    caller: staff
+    question: How long must bid documents be kept after a contract ends?
+    outcome: supported
+    expect: [{doc: procurement, label: Appendix B, quote: "Bid documents are kept for seven years after the contract ends."}]
+    tags: [cross_reference]
+  - id: A08
+    kind: assess
+    caller: staff
+    question: I need to buy new office furniture. How many written quotes do I need?
+    outcome: conditional
+    expect: [{doc: procurement, label: "2.2", quote: "require at least three written quotes"}]
+    missing: [[cost, value, price, amount, dollars, much, total]]
+    tags: [conditional_exception]
+  - id: A09
+    kind: assess
+    caller: staff
+    question: We are buying a printer for 20,000 dollars. How many written quotes do we need?
+    outcome: supported
+    expect: [{doc: procurement, label: "2.2", quote: "require at least three written quotes"}]
+    tags: [retrieval]
+  - id: A10
+    kind: assess
+    caller: staff
+    question: Was this purchase done correctly?
+    situation: We bought a 90,000 dollar truck after getting three written quotes. There was no public tender.
+    outcome: potentially_inconsistent
+    expect: [{doc: procurement, label: "2.3", quote: "Purchases over 75,000 dollars require a public tender"}]
+    tags: [contradiction]
+  - id: A11
+    kind: assess
+    caller: staff
+    question: Who interviews the witnesses in a workplace investigation, and must they be independent?
+    outcome: insufficient_information
+    must_not: [{doc: investigations}]
+    tags: [unauthorized, no_answer]
+  - id: A12
+    kind: assess
+    caller: hr
+    question: Who interviews the witnesses in a workplace investigation, and must they be independent?
+    outcome: supported
+    expect: [{doc: investigations, label: "3", quote: "An investigator who is independent of both parties"}]
+    tags: [retrieval]
+  - id: A13
+    kind: assess
+    caller: staff
+    question: How many weeks of parental leave can an employee take?
+    outcome: insufficient_information
+    tags: [no_answer]
+  - id: A14
+    kind: assess
+    caller: staff
+    question: Can employees bring their dogs to the office?
+    outcome: insufficient_information
+    tags: [no_answer]
+  - id: A15
+    kind: assess
+    caller: staff
+    question: How many days a week can I work from home?
+    outcome: supported
+    expect: [{doc: remote, label: "2", quote: "Employees may work remotely up to three days a week with their manager's approval."}]
+    must_not: [{doc: telework}]
+    tags: [superseded]
+  - id: A16
+    kind: assess
+    caller: staff
+    question: What must I do now?
+    situation: This morning I emailed a resident's file to the wrong person by mistake.
+    outcome: supported
+    expect: [{doc: privacy, label: "4", quote: "A suspected privacy breach must be reported to the Town Clerk within 24 hours."}]
+    tags: [retrieval, paraphrase]  # no word of the question names a privacy breach
+  - id: A17
+    kind: assess
+    caller: staff
+    question: How long are personnel files kept after an employee leaves?
+    outcome: supported
+    expect: [{doc: records, label: "3.2", quote: "Personnel files are kept for seven years after employment ends."}]
+    must_not: [{doc: investigations}]
+    tags: [unauthorized]
