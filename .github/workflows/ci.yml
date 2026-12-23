@@ -73,7 +73,7 @@ jobs:
           uv run python -m openepi.evaluation --suite ../benchmarks/syn-adv --out ../benchmark-report/syn-adv
       - name: Upload benchmark report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: benchmark-report
           path: benchmark-report/
