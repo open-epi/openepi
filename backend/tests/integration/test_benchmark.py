@@ -149,3 +149,46 @@ def test_with_an_embedding_server_the_corpus_is_embedded_and_reported(migrated: 
     assert report.embeddings == "fake-1" and report.passed
     assert len(srv.requests) > 17  # the corpus, then one query per assessment case
     assert "keyword and meaning (`fake-1`)" in fmt.to_markdown(report)
+
+
+def test_the_baseline_is_scored_the_same_way_and_compared(migrated: str) -> None:
+    import json
+
+    from openepi.infra.llm import Completion
+    from openepi.infra.model_calls import ModelGuard
+    from tests.support.oracle_llm import OracleLLM
+
+    class Overconfident(OracleLLM):
+        """A RAG model that cites the first excerpt with words it was not shown and never abstains."""
+
+        def _baseline(self, content: str) -> Completion:
+            answer = {"answer": "Yes.", "outcome": "supported", "missing_facts": [],
+                      "citations": [{"excerpt": "e1", "quote": "words that are not there"}]}  # fmt: skip
+            return Completion(json.dumps(answer), self.provider, self.model, "end_turn",
+                              input_tokens=1, output_tokens=1)  # fmt: skip
+
+    suite = load(DEFAULT_SUITE)
+    with connect(migrated) as conn:
+        fair = run(conn, suite, guard=ModelGuard(OracleLLM.for_suite(suite), external=True), baseline=True)  # type: ignore[arg-type]
+        weak = run(
+            conn, suite, guard=ModelGuard(Overconfident.for_suite(suite), external=True), baseline=True
+        )  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="needs a model"):
+            run(conn, suite, baseline=True)
+    # A baseline that answers from the key: same recall on what it was shown, every quote real.
+    assert fair.metrics["baseline_unsupported_citations"] == 0.0
+    assert fair.metrics["baseline_outcome_accuracy"] > 0.8
+    # Its recall depends on which provisions reach its top 8 (ties in search rank fall by random
+    # ids), so only the shape of the comparison is fixed here.
+    assert set(fair.comparison) >= {"requirement_recall", "outcome_accuracy", "unsupported_citations"}
+    # An overconfident baseline: unsupported citations, no abstention, OpenEPI ahead.
+    assert weak.metrics["baseline_unsupported_citations"] == 1.0, weak.counts
+    assert weak.metrics["baseline_correct_abstention"] == 0.0, weak.counts
+    for name in ("requirement_recall", "correct_abstention", "unsupported_citations"):
+        assert weak.comparison[name]["openepi_better"], (name, weak.comparison[name])
+    assert weak.passed  # the comparison is reported, not a CI bar
+    assert "OpenEPI vs plain RAG baseline" in fmt.to_markdown(weak)
+    a01 = next(c for c in weak.cases if c.id == "A01")
+    assert a01.details["baseline"]["citations"][0]["supported"] is False
+    calls = weak.model["calls"] if weak.model else 0
+    assert calls >= 2 * 17  # every case answered twice, each through the guardrails

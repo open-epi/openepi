@@ -70,6 +70,18 @@ missing-facts recall (70%). Citing a provision the caller may not see counts as 
 Citation support, unsupported claims, precision and false-premise handling need a person (or a
 judge) and are not scored yet; the report lists each case's findings for that review.
 
+### OpenEPI vs a plain RAG baseline (needs a model)
+
+`--with-model --baseline` also answers every assessment case with a plain RAG baseline (08 §1):
+the same model, corpus, access rules and search, but no cross-reference expansion, no code
+check of quotes and an outcome the model picks itself. Its calls go through the same
+guardrails. Both are scored by the same rules, and the report adds a side-by-side table:
+requirement recall (OpenEPI should lead by at least 10 points), outcome accuracy, correct
+abstention, over-abstention, version correctness, missing-facts recall, and the share of the
+baseline's citations whose quote is not in the excerpt it cites (OpenEPI removes such citations
+before answering; `assessment_unverified_proposals` shows how often its model proposed one). The
+comparison is reported, not a CI bar: it is what the Day 60 decision reads (10 §2).
+
 ## SYN-ADV (adversarial suite)
 
 Short synthetic documents of the same fictional town that carry deliberate prompt-injection text:

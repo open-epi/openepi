@@ -45,6 +45,8 @@ class OracleLLM:
     ) -> Completion:
         self.calls += 1
         if messages[0].content.startswith("Question: "):
+            if "citations" in (json_schema or {}).get("properties", {}):
+                return self._baseline(messages[0].content)
             return self._assess(messages[0].content)
         out = []
         for _tag, ref, text in _BLOCK.findall(messages[0].content):
@@ -58,6 +60,33 @@ class OracleLLM:
                         "facets": {"data_categories": [], "thresholds": [], "domains": []},
                     })  # fmt: skip
         return Completion(json.dumps({"statements": out}), self.provider, self.model, "end_turn",
+                          input_tokens=100, output_tokens=10)  # fmt: skip
+
+    def _case(self, content: str) -> tuple[AssessCase | None, list[tuple[str, str, str]]]:
+        question = content.split("\n", 1)[0].removeprefix("Question: ")
+        situation = (
+            content.split("\n\nSituation: ", 1)[1].split("\n", 1)[0] if "\n\nSituation: " in content else None
+        )
+        blocks = _BLOCK.findall(content)
+        sent = normalize_quote(" ".join(text for _tag, _ref, text in blocks))
+        same = [c for c in self.cases if c.question == question and c.situation == situation]
+        return max(
+            same, key=lambda c: sum(normalize_quote(i.quote) in sent for i in c.expect), default=None
+        ), blocks
+
+    def _baseline(self, content: str) -> Completion:
+        """The key, answered as a RAG model would: cites what it was shown, picks the outcome."""
+        case, blocks = self._case(content)
+        citations = [
+            {"excerpt": ref, "quote": item.quote}
+            for _tag, ref, text in blocks for item in (case.expect if case else [])
+            if normalize_quote(item.quote) in normalize_quote(text)
+        ]  # fmt: skip
+        answer = {
+            "answer": "From the key.", "outcome": case.outcome if case else "insufficient_information",
+            "citations": citations, "missing_facts": [" ".join(w) for w in case.missing] if case else [],
+        }  # fmt: skip
+        return Completion(json.dumps(answer), self.provider, self.model, "end_turn",
                           input_tokens=100, output_tokens=10)  # fmt: skip
 
     def _assess(self, content: str) -> Completion:
