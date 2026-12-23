@@ -78,10 +78,11 @@ def create_review(body: ReviewRequest, conn: DbConn, principal: CurrentPrincipal
             decision_authority=body.decision_authority,
         )  # fmt: skip
     except LookupError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{body.subject_kind} not found") from exc
     except store.ReviewRefusedError as exc:
         # Returned, not raised, so the audit record of the refused attempt is kept.
-        return JSONResponse({"detail": str(exc)}, status_code=status.HTTP_403_FORBIDDEN)
+        detail = store.REFUSALS.get(exc.code, "refused")
+        return JSONResponse({"detail": detail}, status_code=status.HTTP_403_FORBIDDEN)
 
 
 @router.get("/reviews/{subject_kind}/{subject_id}", response_model=ReviewHistory)

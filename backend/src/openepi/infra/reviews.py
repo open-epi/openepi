@@ -26,8 +26,18 @@ from openepi.infra.documents import _VISIBLE, _scope
 MAX_LIMIT = 200
 
 
+# Why a review was refused: fixed texts, so nothing else can reach a response.
+REFUSALS = {
+    "verdict_role": "a verdict needs the reviewer, policy_owner or admin role",
+    "decision_role": "decision authority needs the policy_owner role",
+    "decision_kind": "decision authority applies to statements only",
+}
+
+
 class ReviewRefusedError(PermissionError):
-    pass
+    def __init__(self, code: str) -> None:
+        super().__init__(REFUSALS[code])
+        self.code = code
 
 
 def _who(p: Principal) -> str:
@@ -66,20 +76,21 @@ def record(
     ReviewRefusedError (after auditing the attempt) if their roles do not allow it."""
     if not can_see(conn, p, kind, subject_id):
         raise LookupError(f"{kind} not found")
-    reason = None
+    code = None
     if verdict != "comment" and not any(p.has_role(r) for r in core.REVIEWER_ROLES):
-        reason = "a verdict needs the reviewer, policy_owner or admin role"
+        code = "verdict_role"
     elif decision_authority and core.DECISION_ROLE not in p.roles:
-        reason = "decision authority needs the policy_owner role"
+        code = "decision_role"
     elif decision_authority and kind != "statement":
-        reason = "decision authority applies to statements only"
-    if reason:
+        code = "decision_kind"
+    if code:
         audit.record(
             conn, p.org_id, Actor(ActorType.USER, _who(p)),
             AuditEvent("review.refused", kind, str(subject_id),
-                       data={"verdict": verdict, "decision_authority": decision_authority, "reason": reason}),
+                       data={"verdict": verdict, "decision_authority": decision_authority,
+                             "reason": REFUSALS[code]}),
         )  # fmt: skip
-        raise ReviewRefusedError(reason)
+        raise ReviewRefusedError(code)
     row = conn.execute(
         """INSERT INTO review (org_id, subject_kind, subject_id, reviewer_id, reviewer, verdict, comment,
                                amended_text, decision_authority)
