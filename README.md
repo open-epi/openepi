@@ -404,8 +404,9 @@ statements, links and findings still waiting, each with its quote in place.
 
 The sign-in token is kept in the tab's session storage, so it ends when the tab closes or after
 `OPENEPI_SESSION_HOURS`. The page may load scripts and call the API only on its own origin, and
-it may not be framed.  To work on the app itself, see `frontend/` (`npm ci`, `npm run dev` with the API on port
-8000, `npm test`); `npm run api-types` regenerates its types from the API's own schema.
+it may not be framed. To work on the app itself, see `frontend/` (`npm ci`, `npm run dev` with
+the API on port 8000, `npm test`); `npm run api-types` regenerates its types from the API's own
+schema.
 
 ### Tokens for scripts and agents
 
